@@ -3720,10 +3720,12 @@ window.compressSectionCovers = () => {
 window.autoFixCurrentSong = () => {
     const ta = document.getElementById("lyricsEditor");
     // la bacchetta dell'editor mette anche gli accordi scritti sopra il testo dentro la riga, sulla sillaba giusta,
-    // e copia gli accordi nelle strofe che non li hanno dalla strofa sopra con la stessa musica
+    // e dà gli accordi a ogni strofa e ritornello che non li ha, copiandoli da una strofa (o ritornello) della
+    // canzone con la stessa musica
     const { text, changes } = fixLyrics(ta.value, { typos: true, merge: true, fill: true });
     if (text === ta.value) {
         if (changes.review.length) return showToast("Da controllare a mano: riga " + changes.review.map(r => r.line).join(", "), "warning");
+        if (changes.unfilled.length) return showToast(describeChanges(changes).replace(/^./, c => c.toUpperCase()), "info");
         return showToast("Niente da correggere in questa canzone", "info");
     }
 
