@@ -422,15 +422,20 @@ function fixBracketsInLine(line, opts, changes) {
 }
 
 
-// --- STROFE SENZA ACCORDI: accordi copiati dalla strofa sopra (bacchetta dell'editor) -------------
-// Spesso gli accordi sono scritti solo nella prima strofa (e nel primo ritornello): le altre strofe
-// hanno la stessa musica. Con opts.fill la bacchetta copia gli accordi sulle stesse sillabe:
+// --- STROFE SENZA ACCORDI: accordi copiati da un'altra strofa della canzone (bacchetta dell'editor) --
+// Spesso gli accordi sono scritti solo in una strofa (e in un ritornello): le altre hanno la stessa musica.
+// Con opts.fill la bacchetta copia gli accordi sulle stesse sillabe, così ogni strofa ha i suoi accordi:
 //   [Do]Quando la [Sol]sera scende          Quando la sera scende      ->  [Do]Quando la [Sol]sera scende   (ritornello uguale)
 //   [Do]Quando la [Sol]sera scende          Ecco il mattino arriva      ->  [Do]Ecco il [Sol]mattino arriva (stessa sillaba: 4ª)
-// Una strofa (righe tra due righe vuote) senza nessun accordo prende gli accordi da una strofa sopra
-// con lo stesso numero di righe: prima di tutto una con le stesse parole (ritornello ripetuto), altrimenti
-// quella con il numero di sillabe più simile riga per riga (escludendo i ritornelli). Se nessuna è
-// abbastanza simile la strofa resta com'è.
+// Una strofa (righe tra due righe vuote) senza nessun accordo prende gli accordi da un'altra strofa della
+// canzone, sopra o sotto (a pari somiglianza quella sopra e più vicina):
+//  1. una con le stesse parole (ritornello ripetuto), o quasi le stesse (ritornello con una parola diversa);
+//  2. un ritornello da un ritornello, una strofa da una strofa, con lo stesso numero di righe e il numero di
+//     sillabe più simile riga per riga;
+//  3. se nessuna è abbastanza simile: la strofa più simile comunque (anche con una riga in più o in meno,
+//     abbinando le righe per numero di sillabe), e la riga va nell'elenco "da controllare".
+// Un ritornello ripetuto con accordi solo su alcune righe viene completato da quello con tutti gli accordi.
+// Una strofa resta senza accordi solo se nella canzone non c'è nessuna strofa del suo tipo con gli accordi.
 
 // Sillabe italiane (abbastanza precise per sapere su quale sillaba cade un accordo): [{ start, end }]
 const VOWEL = /[aeiouyàèéìíòóùúAEIOUYÀÈÉÌÍÒÓÙÚ]/;
@@ -541,6 +546,18 @@ function splitBlocks(lines) {
 function copyChordsToLine(src, dst) {
     const { text: st, chords } = chordsAndText(src);
     if (!chords.length) return dst;
+    // stessa riga parola per parola (ritornello ripetuto): accordi esattamente sulle stesse lettere
+    const letters = (t) => [...t].map((ch, i) => ({ ch: ch.toLowerCase(), i })).filter(x => /[a-zà-ÿ0-9]/.test(x.ch));
+    const ls = letters(st), ld = letters(dst);
+    if (ls.length && ls.length === ld.length && ls.every((x, i) => x.ch === ld[i].ch) && !/\[/.test(dst)) {
+        const ins = chords.map(c => {
+            const k = ls.findIndex(x => x.i >= c.pos);
+            return { at: k < 0 ? dst.replace(/\s+$/, "").length : ld[k].i, text: (k < 0 && /\s/.test(st.slice(ls[ls.length - 1].i + 1, c.pos)) ? " " : "") + c.name };
+        });
+        let o = dst.replace(/\s+$/, "");
+        ins.map((x, i) => ({ ...x, i })).sort((a, b) => b.at - a.at || b.i - a.i).forEach(x => { o = o.slice(0, x.at) + x.text + o.slice(x.at); });
+        return o;
+    }
     const ss = sungSyllables(st);
     const masked = dst.replace(/\[[^\[\]]*\]/g, (w) => " ".repeat(w.length));
     const ds = sungSyllables(masked);
@@ -554,7 +571,11 @@ function copyChordsToLine(src, dst) {
             inserts.push({ at: dst.replace(/\s+$/, "").length, text: (endGap ? " " : "") + c.name, end: true });
             return;
         }
-        let kk = ss.length === ds.length || k <= ss.length - 1 - k ? k : ds.length - (ss.length - k);
+        // poche sillabe di differenza: si conta dall'inizio (prima metà) o dalla fine (seconda metà);
+        // righe molto più lunghe o più corte: stessa posizione in proporzione
+        const ratio = ds.length / ss.length;
+        let kk = ratio > 1.5 || ratio < 0.67 ? Math.round(k * ratio)
+            : ss.length === ds.length || k <= ss.length - 1 - k ? k : ds.length - (ss.length - k);
         kk = Math.min(ds.length - 1, Math.max(0, kk, lastK));   // mai prima dell'accordo precedente
         lastK = kk;
         inserts.push({ at: ds[kk].start, text: c.name });
@@ -564,52 +585,129 @@ function copyChordsToLine(src, dst) {
     return out;
 }
 
-function fillVersesFromAbove(lines, changes) {
-    const blocks = splitBlocks(lines);
-    const sources = blocks.filter(b => b.withChords * 2 >= b.lyric.length && b.withChords > 0);
-    // un blocco con accordi le cui parole si ripetono più avanti è un ritornello
-    sources.forEach(s => { s.chorus = s.type === "rit" || blocks.some(o => o !== s && o.text === s.text); });
-    const firstWords = (i) => chordsAndText(lines[i]).text.trim().split(/\s+/).slice(0, 3).join(" ") + "…";
+// Righe della strofa "dst" abbinate alle righe della strofa "src" (numero di righe diverso): ogni riga prende
+// una riga della sorgente, in ordine, ripetendone o saltandone una dove le sillabe lo suggeriscono
+function alignRows(dstSyl, srcSyl) {
+    const n = dstSyl.length, m = srcSyl.length, INF = 1e9;
+    const cost = (i, j) => Math.abs(dstSyl[i] - srcSyl[j]) / Math.max(srcSyl[j], 1);
+    const dp = Array.from({ length: n }, () => new Array(m).fill(INF)), from = Array.from({ length: n }, () => new Array(m).fill(-1));
+    for (let j = 0; j < Math.min(2, m); j++) dp[0][j] = cost(0, j) + (j ? 0.5 : 0);
+    for (let i = 1; i < n; i++) for (let j = 0; j < m; j++) for (const pj of [j - 1, j, j - 2]) {
+        if (pj < 0 || dp[i - 1][pj] >= INF) continue;
+        const v = dp[i - 1][pj] + (j - pj === 1 ? 0 : 0.5) + cost(i, j);
+        if (v < dp[i][j]) { dp[i][j] = v; from[i][j] = pj; }
+    }
+    let j = -1, best = INF;
+    for (let e = Math.max(0, m - 2); e < m; e++) { const v = dp[n - 1][e] + (e < m - 1 ? 0.5 : 0); if (v < best) { best = v; j = e; } }
+    if (j < 0 || best >= INF) return null;
+    const map = new Array(n);
+    for (let i = n - 1; i >= 0; i--) { map[i] = j; j = from[i][j]; }
+    return { map, cost: best / n };
+}
 
-    // Strofa (righe "rows", con testo, sillabe ed etichetta) -> strofa sopra da cui copiare
-    const findSource = (rows, type, text, before) => {
-        const syl = rows.map(i => sungSyllables(chordsAndText(lines[i]).text).length);
-        const above = sources.filter(s => blocks.indexOf(s) < before && s.lyric.length === rows.length);
-        if (!above.length) return null;
-        const same = above.find(s => s.text === text);                 // stesse parole (ritornello ripetuto)
-        if (same) return same;
-        const score = (pool) => pool.map(s => {
+function fillVerses(lines, changes) {
+    const blocks = splitBlocks(lines);
+    const firstWords = (i) => chordsAndText(lines[i]).text.trim().split(/\s+/).slice(0, 3).join(" ") + "…";
+    const sylOf = (i) => sungSyllables(chordsAndText(lines[i]).text).length;
+    const words = (t) => new Set(t.split(/[\s/]+/).filter(w => w.length > 2));
+    const wordSim = (a, b) => { const A = words(a), B = words(b); let c = 0; A.forEach(w => { if (B.has(w)) c++; }); return c / Math.max(1, Math.max(A.size, B.size)); };
+    const note = (b, src, loose) => {
+        changes.filled.push({ to: firstWords(b.lyric[0]), from: firstWords(src.lyric[0]) });
+        if (loose) changes.review.push({ line: b.lyric[0] + 1, why: `accordi copiati da «${firstWords(src.lyric[0])}», che è un po' diversa` });
+    };
+
+    // 0. ritornello ripetuto con gli accordi solo su alcune righe: si completa da quello uguale con tutti gli accordi
+    blocks.forEach(b => {
+        if (!b.withChords || b.withChords === b.lyric.length) return;
+        const full = blocks.find(o => o !== b && o.withChords === o.lyric.length && o.lyric.length === b.lyric.length && o.text === b.text);
+        if (!full) return;
+        b.lyric.forEach((li, k) => { if (!hasChordBracket(lines[li])) lines[li] = copyChordsToLine(lines[full.lyric[k]], lines[li]); });
+        b.withChords = b.lyric.length;
+        note(b, full, false);
+    });
+
+    const sources = blocks.filter(b => b.withChords > 0 && b.withChords * 2 >= b.lyric.length);
+    if (!sources.length) return lines;
+    // un blocco con accordi le cui parole si ripetono altrove è un ritornello
+    sources.forEach(s => { s.chorus = s.type === "rit" || blocks.some(o => o !== s && o.text === s.text); });
+    // a pari somiglianza: prima le strofe sopra, e la più vicina
+    const where = (s, at) => { const k = blocks.indexOf(s); return k < at ? at - k : 1000 + k - at; };
+
+    // Strofa (righe "rows") -> { s: strofa da cui copiare, map: riga -> riga, loose: da controllare }
+    const findSource = (rows, type, text, at, relaxed) => {
+        const syl = rows.map(sylOf);
+        const sameLen = sources.filter(s => s.lyric.length === rows.length);
+        const identity = rows.map((_, k) => k);
+        // 1. stesse parole, o quasi (ritornello ripetuto con qualche parola diversa)
+        const same = sameLen.filter(s => s.text === text).sort((a, b) => where(a, at) - where(b, at));
+        if (same.length) return { s: same[0], map: identity };
+        const near = sameLen.filter(s => s.chorus && wordSim(s.text, text) >= 0.6).sort((a, b) => wordSim(b.text, text) - wordSim(a.text, text) || where(a, at) - where(b, at));
+        if (near.length) return { s: near[0], map: identity };
+        // 2. ritornello da ritornello, strofa da strofa, con le sillabe più simili
+        const pools = type === "rit" ? [sources.filter(s => s.chorus), sources.filter(s => !s.chorus)]
+            : [sources.filter(s => !s.chorus && !(type && s.type && type !== s.type))];
+        const scored = (pool) => pool.filter(s => s.lyric.length === rows.length).map(s => {
             const tot = s.syl.reduce((a, b) => a + b, 0) || 1;
             const diff = s.syl.reduce((a, v, i) => a + Math.abs(v - syl[i]), 0);
             const ok = s.syl.every((v, i) => Math.abs(v - syl[i]) <= Math.max(3, Math.ceil(v * 0.4)));
-            return { s, d: diff / tot, ok };
-        }).filter(x => x.ok && x.d <= 0.35).sort((a, b) => a.d - b.d || blocks.indexOf(a.s) - blocks.indexOf(b.s));
-        // un ritornello prende da un ritornello; se non ce n'è uno simile (es. "RIT." che vuol dire solo
-        // "qui si canta il ritornello" e sotto c'è la strofa dopo) prova con le strofe
-        const tries = type === "rit" ? [above.filter(s => s.chorus), above.filter(s => !s.chorus)] : [above.filter(s => !s.chorus && !(type && s.type && type !== s.type))];
-        for (const pool of tries) { const r = score(pool); if (r.length) return r[0].s; }
+            return { s, d: diff / tot + (blocks.indexOf(s) > at ? 0.03 : 0), ok };
+        }).sort((a, b) => a.d - b.d || where(a.s, at) - where(b.s, at));
+        for (const pool of pools) {
+            const r = scored(pool).filter(x => x.ok && x.d <= 0.35);
+            if (r.length) return { s: r[0].s, map: identity };
+        }
+        if (!relaxed || rows.length < 2) return null;
+        // 3. nessuna abbastanza simile: la più simile comunque (anche con righe in più o in meno), da controllare
+        for (const pool of pools) {
+            const cands = [];
+            scored(pool).forEach(x => cands.push({ s: x.s, map: identity, d: x.d }));
+            pool.filter(s => s.lyric.length !== rows.length && s.lyric.length >= 2 && Math.abs(s.lyric.length - rows.length) <= 2).forEach(s => {
+                const al = alignRows(syl, s.syl);
+                if (al && al.cost <= 1) cands.push({ s, map: al.map, d: al.cost + 0.25 * Math.abs(s.lyric.length - rows.length) / rows.length });
+            });
+            cands.sort((a, b) => a.d - b.d || where(a.s, at) - where(b.s, at));
+            if (cands.length) return { ...cands[0], loose: true };
+        }
         return null;
     };
-    const copy = (rows, src) => {
-        rows.forEach((li, k) => { lines[li] = copyChordsToLine(lines[src.lyric[k]], lines[li]); });
-        changes.filled.push({ to: firstWords(rows[0]), from: firstWords(src.lyric[0]) });
-    };
+    const copy = (rows, found) => rows.forEach((li, k) => { lines[li] = copyChordsToLine(lines[found.s.lyric[found.map[k]]], lines[li]); });
+
+    // strofa con gli accordi solo all'inizio (o solo alla fine) perché manca la riga vuota prima della strofa dopo
+    // (es. "[Fa]Oh oh [Do]oh" e sotto la seconda strofa senza accordi): le righe senza accordi in fondo (o in cima),
+    // almeno 2, prendono gli accordi da una strofa con lo stesso numero di righe e le sillabe simili
+    blocks.forEach((t, n) => {
+        if (!t.withChords || t.withChords === t.lyric.length || t.chordRows) return;
+        const bare = t.lyric.map(li => !hasChordBracket(lines[li]));
+        const runs = [];
+        let e = bare.length; while (e > 0 && bare[e - 1]) e--;
+        if (bare.length - e >= 2) runs.push(t.lyric.slice(e));
+        let b = 0; while (b < bare.length && bare[b]) b++;
+        if (b >= 2) runs.push(t.lyric.slice(0, b));
+        runs.forEach(rows => {
+            const found = findSource(rows, null, rows.map(r => normWords(chordsAndText(lines[r]).text)).join(" / "), n, false);
+            if (found && found.s !== t) { copy(rows, found); note({ lyric: rows }, found.s, false); }
+        });
+    });
 
     blocks.forEach((t, n) => {
         if (t.withChords || t.chordRows) return;
-        const whole = findSource(t.lyric, t.type, t.text, n);
-        if (whole) return copy(t.lyric, whole);
-        // tante strofe scritte di seguito senza righe vuote: le divido in pezzi lunghi come le strofe sopra
-        const sizes = [...new Set(sources.filter(s => blocks.indexOf(s) < n).map(s => s.lyric.length))]
+        const whole = findSource(t.lyric, t.type, t.text, n, false);
+        if (whole) { copy(t.lyric, whole); return note({ lyric: t.lyric }, whole.s, false); }
+        // tante strofe scritte di seguito senza righe vuote: le divido in pezzi lunghi come le strofe con gli accordi
+        const sizes = [...new Set(sources.map(s => s.lyric.length))]
             .filter(l => l < t.lyric.length && t.lyric.length % l === 0).sort((a, b) => b - a);
         for (const l of sizes) {
             const parts = [];
             for (let i = 0; i < t.lyric.length; i += l) {
                 const rows = t.lyric.slice(i, i + l);
-                parts.push({ rows, src: findSource(rows, i === 0 ? t.type : null, rows.map(r => normWords(chordsAndText(lines[r]).text)).join(" / "), n) });
+                parts.push({ rows, found: findSource(rows, i === 0 ? t.type : null, rows.map(r => normWords(chordsAndText(lines[r]).text)).join(" / "), n, false) });
             }
-            if (parts.every(p => p.src)) { parts.forEach(p => copy(p.rows, p.src)); return; }
+            if (parts.every(p => p.found)) { parts.forEach(p => { copy(p.rows, p.found); note({ lyric: p.rows }, p.found.s, false); }); return; }
         }
+        // ultima possibilità: la strofa più simile anche se non uguale
+        const loose = findSource(t.lyric, t.type, t.text, n, true);
+        if (loose) { copy(t.lyric, loose); return note({ lyric: t.lyric }, loose.s, true); }
+        if (t.lyric.length >= 2) (changes.unfilled = changes.unfilled || []).push({ line: t.lyric[0] + 1, words: firstWords(t.lyric[0]) });
     });
     return lines;
 }
@@ -618,7 +716,7 @@ function fillVersesFromAbove(lines, changes) {
 // Restituisce il testo nuovo, cosa è stato cambiato e le righe da controllare a mano.
 export function fixLyrics(input, opts = {}) {
     const changes = { chordLines: 0, bracketLines: 0, duplicateLines: 0, spacing: 0, chordsTidied: 0,
-                      encoding: 0, splitBrackets: 0, dupChords: 0, merged: 0, filled: [], typos: [], review: [] };
+                      encoding: 0, splitBrackets: 0, dupChords: 0, merged: 0, filled: [], typos: [], review: [], unfilled: [] };
     let text = (input || "").replace(/\r\n?/g, "\n");
 
     let lines = text.split("\n").map(l => {
@@ -655,7 +753,7 @@ export function fixLyrics(input, opts = {}) {
     lines = lines.map(l => l.includes("[") ? fixBracketsInLine(l, opts, changes) : l);
 
     // 2b. Strofe senza accordi: accordi copiati dalla strofa sopra con la stessa musica (bacchetta dell'editor)
-    if (opts.fill) lines = fillVersesFromAbove(lines, changes);
+    if (opts.fill) lines = fillVerses(lines, changes);
 
     // 3. Righe in cui ogni accordo compare esattamente due volte, fitte fitte (tipico di una riga di accordi
     //    unita due volte allo stesso testo): da controllare a mano
@@ -690,6 +788,7 @@ export function describeChanges(c) {
     if (c.typos && c.typos.length) parts.push(`refusi corretti: ${c.typos.slice(0, 4).join(", ")}${c.typos.length > 4 ? "…" : ""}`);
     if (c.encoding) parts.push(plural(c.encoding, "riga con caratteri strani sistemata", "righe con caratteri strani sistemate"));
     if (c.review && c.review.length) parts.push(`da controllare: riga ${c.review.map(r => r.line).join(", ")}`);
+    if (c.unfilled && c.unfilled.length) parts.push(`senza accordi perché nella canzone non c'è una strofa dello stesso tipo con gli accordi: ${c.unfilled.map(u => `«${u.words}»`).join(", ")}`);
     return parts.length ? parts.join(", ") : "nessuna modifica agli accordi (solo spazi)";
 }
 
