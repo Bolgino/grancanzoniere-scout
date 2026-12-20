@@ -1084,3 +1084,10 @@ body.performing .autoscroll-bar { bottom: calc(66px + env(safe-area-inset-bottom
 .import-status .import-msg { min-width: 0; overflow-wrap: anywhere; }
 .import-status .import-undo { color: inherit; text-decoration: underline; font-size: inherit; }
 .import-status .import-progress { height: 4px; margin-top: 6px; background: rgba(255, 255, 255, 0.08); }
+
+/* Prima di stampare: canzoni trasposte */
+.print-tone-list { display: grid; gap: 2px; }
+.print-tone-row { padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.print-tone-title { font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-tone-title span { font-weight: 400; font-size: .8rem; color: #aab4c8; }
+.print-tone-actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); display: flex; justify-content: flex-end; gap: 8px; margin: 12px -18px 0; padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); background: #0e1322; border-top: 1px solid rgba(255, 255, 255, 0.07); }
