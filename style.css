@@ -439,17 +439,6 @@ body.super-admin .super-admin-flex { display: flex !important; }
     overflow: visible; 
 }
 
-/* 3. TASTO LATEX (Bianco Solido per massima leggibilità) */
-.dropdown-menu a[onclick*="Latex"] {
-    background-color: #ffffff !important; /* Sfondo BIANCO */
-    color: #000000 !important; /* Scritta NERA */
-    font-weight: 800 !important; /* Grassetto */
-    border-top: 1px solid #ccc;
-    margin-top: 5px;
-}
-.dropdown-menu a[onclick*="Latex"]:hover {
-    background-color: #f0f0f0 !important; /* Grigio chiaro al passaggio */
-}
 
 /* 4. Fix leggibilità box tastini formattazione */
 #view-editor .bg-light {
@@ -459,17 +448,6 @@ body.super-admin .super-admin-flex { display: flex !important; }
 #view-editor .bg-light button { color: white !important; }
 /* --- FIX FINALI COLORI E VISIBILITÀ --- */
 
-/* 1. STILE TASTO EXPORT LATEX (Canzone Singola) */
-/* Lo rendiamo uguale agli altri dropdown item: sfondo bianco, testo nero */
-.dropdown-menu a[onclick*="Latex"] {
-    background-color: #fff !important;
-    color: #212529 !important;
-    font-weight: normal !important; /* Toglie il grassetto eccessivo */
-    border: none !important;
-}
-.dropdown-menu a[onclick*="Latex"]:hover {
-    background-color: #e9ecef !important; /* Grigio chiaro al passaggio */
-}
 
 /* 2. TASTO "AGGIUNGI CANZONE" (Nelle Scalette) */
 /* Lo rendiamo BIANCO SOLIDO con testo NERO per massima leggibilità */
@@ -1058,7 +1036,7 @@ body.performing .autoscroll-bar { bottom: calc(66px + env(safe-area-inset-bottom
    STATISTICHE
    ============================================================ */
 .stats-filters { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
-.stats-filters select { max-width: 220px; background-color: rgba(0, 0, 0, 0.35); color: #fff; border-color: #3a4560; }
+.stats-filters select, .stats-filters .app-select-btn { max-width: 220px; background-color: rgba(0, 0, 0, 0.35); color: #fff; border-color: #3a4560; }
 .stats-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
 .stats-tiles div { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; text-align: center; }
 .stats-tiles b { display: block; font-size: 1.5rem; color: #fff; }
@@ -1091,3 +1069,79 @@ body.performing .autoscroll-bar { bottom: calc(66px + env(safe-area-inset-bottom
 .print-tone-title { font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .print-tone-title span { font-weight: 400; font-size: .8rem; color: #aab4c8; }
 .print-tone-actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); display: flex; justify-content: flex-end; gap: 8px; margin: 12px -18px 0; padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); background: #0e1322; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+
+/* --- MENU A TENDINA: tutti con lo stesso stile ------------------------------------------------------------
+   I <select> diventano un bottone con la freccia (select-menu.js) che apre un menu scuro come le finestre
+   dell'app. Stesso aspetto per il menu "Export" e per gli altri menu di Bootstrap. */
+.app-select-native { display: none !important; }
+.app-select-btn {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    min-height: 40px; padding: 7px 12px 7px 14px;
+    background-color: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important; border-radius: 10px;
+    color: #fff !important; font-size: 1rem; line-height: 1.3; text-align: left;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+.app-select-btn.sm { min-height: 32px; padding: 4px 10px 4px 12px; font-size: .875rem; border-radius: 8px; }
+.app-select-btn.lg { min-height: 48px; font-size: 1.1rem; }
+.app-select-btn:hover { border-color: rgba(255, 255, 255, 0.3) !important; background-color: rgba(255, 255, 255, 0.09) !important; }
+.app-select-btn:focus { outline: none; }
+.app-select-btn:focus-visible, .app-select-btn.open {
+    border-color: #6ea8fe !important; box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.28);
+}
+.app-select-btn:disabled { opacity: .5; cursor: not-allowed; }
+.app-select-btn[hidden] { display: none !important; }
+.app-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-select-btn.empty .app-select-label { color: #aab4c8; }
+.app-select-btn .app-select-caret {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 999px; font-size: .75rem;
+    color: #6ea8fe !important; background: rgba(110, 168, 254, 0.14);
+    transition: transform .18s ease;
+}
+.app-select-btn.sm .app-select-caret { width: 18px; height: 18px; font-size: .65rem; }
+.app-select-btn.open .app-select-caret { transform: rotate(180deg); }
+
+/* il menu aperto (menu a tendina e menu di Bootstrap) */
+.app-select-menu, .dropdown-menu {
+    background: linear-gradient(180deg, #1b2437 0%, #121829 100%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important; border-radius: 14px !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55) !important;
+    padding: 6px !important; color: #e9ecef;
+}
+.app-select-menu {
+    position: fixed; z-index: 2100; max-width: calc(100vw - 16px);
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    opacity: 0; transform: translateY(-6px) scale(.98); transform-origin: top center;
+    transition: opacity .14s ease, transform .14s ease;
+}
+.app-select-menu.above { transform: translateY(6px) scale(.98); transform-origin: bottom center; }
+.app-select-menu.shown { opacity: 1; transform: none; }
+.app-select-option, .dropdown-menu .dropdown-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 9px; cursor: pointer;
+    color: #e9ecef !important; background: transparent; line-height: 1.25; user-select: none;
+}
+.app-select-option + .app-select-option { margin-top: 1px; }
+.app-select-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app-select-option .bi-check2 { flex: none; visibility: hidden; color: #6ea8fe !important; font-size: 1.05rem; }
+.app-select-option.selected { color: #fff !important; font-weight: 600; }
+.app-select-option.selected .bi-check2 { visibility: visible; }
+.app-select-option.active, .dropdown-menu .dropdown-item:hover, .dropdown-menu .dropdown-item:focus, .dropdown-menu .dropdown-item.active {
+    background: rgba(110, 168, 254, 0.16) !important; color: #fff !important;
+}
+.app-select-option.disabled { opacity: .4; cursor: default; }
+.app-select-group { padding: 8px 12px 4px; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8f9bb3; }
+.app-select-empty { padding: 10px 12px; color: #aab4c8; font-size: .9rem; }
+.dropdown-menu { min-width: 210px; }
+.dropdown-menu.show { animation: appMenuIn .14s ease; }
+.dropdown-menu .dropdown-item .bi { color: #6ea8fe !important; font-size: 1.05rem; }
+.dropdown-menu .dropdown-divider { border-color: rgba(255, 255, 255, 0.08); margin: 4px 6px; }
+.dropdown-menu .dropdown-header { color: #8f9bb3; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+@keyframes appMenuIn { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+/* freccia dei bottoni che aprono un menu: la stessa dei menu a tendina */
+.dropdown-toggle::after {
+    border: 0 !important; content: "\F282"; font-family: "bootstrap-icons" !important; font-size: .7em;
+    vertical-align: -0.1em; margin-left: .45em; display: inline-block; transition: transform .18s ease;
+}
+.dropdown-toggle.show::after { transform: rotate(180deg); }

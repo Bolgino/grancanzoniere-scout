@@ -584,8 +584,8 @@
                         <div class="dropdown admin-only">
                             <button class="btn btn-dark btn-sm dropdown-toggle" data-bs-toggle="dropdown">Export</button>
                             <ul class="dropdown-menu dropdown-menu-end">
-                                <li><a class="dropdown-item" href="#" onclick="window.exportSinglePDF()">📄 PDF Canzone (A5)</a></li>
-                                <li><a class="dropdown-item" href="#" onclick="window.exportSingleLatex()">📜 LaTeX Canzone</a></li>
+                                <li><a class="dropdown-item" href="#" onclick="window.exportSinglePDF()"><i class="bi bi-file-earmark-pdf"></i> PDF Canzone (A5)</a></li>
+                                <li><a class="dropdown-item" href="#" onclick="window.exportSingleLatex()"><i class="bi bi-file-earmark-code"></i> LaTeX Canzone</a></li>
                             </ul>
                         </div>
                     </div>
@@ -1096,7 +1096,7 @@
         <button onclick="window.toggleAutoScroll()" aria-label="Ferma lo scorrimento" title="Ferma"><i class="bi bi-x-lg"></i></button>
     </div>
 
-    <script type="module" src="script.js?v=20"></script>
+    <script type="module" src="script.js?v=21"></script>
     <script>
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./service-worker.js')
