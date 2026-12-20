@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
-import { getFirestore, initializeFirestore, collection, getDocs, getDocsFromCache, doc, updateDoc as fsUpdateDoc, addDoc as fsAddDoc, deleteDoc as fsDeleteDoc, writeBatch as fsWriteBatch, deleteField, where, getDoc, setDoc, increment, arrayUnion, arrayRemove, enableMultiTabIndexedDbPersistence, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
+import { getFirestore, initializeFirestore, collection, getDocs, getDocsFromCache, doc, updateDoc as fsUpdateDoc, addDoc as fsAddDoc, deleteDoc as fsDeleteDoc, writeBatch as fsWriteBatch, deleteField, where, getDoc, setDoc, increment, arrayUnion, arrayRemove, enableMultiTabIndexedDbPersistence, disableNetwork, enableNetwork, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
 import { extractChords, normalizeChord, transposeChord } from "./music-utils.js";
 import { scanSongs, fixLyrics, describeChanges, isAutoFixable, ISSUES, suspiciousChords, analyzeKey, tidyChord, layoutLine, chordDisplay, lineWithoutChords, classifyBracket, isSameSong, parseChordLine, parseBracketChordLine } from "./song-doctor.js";
@@ -4400,6 +4400,24 @@ function pushLive(on = true) {
     perform.live = live;
     updateDoc(doc(db, "setlists", perform.setlistId), { live }).catch(err => notify("Diretta non inviata: " + err.message, "warning"));
 }
+
+// Riaccendendo lo schermo, tornando all'app o quando torna internet, il collegamento al database può restare
+// "appeso" anche decine di secondi prima che Firebase se ne accorga: intanto la diretta resta ferma sulla
+// canzone vecchia. Lo rifaccio subito, così chi segue salta alla canzone giusta appena guarda il telefono.
+let dbHiddenAt = 0, dbReconnecting = false;
+async function reconnectDb() {
+    if (dbReconnecting || navigator.onLine === false) return;
+    dbReconnecting = true;
+    try { await disableNetwork(db); } catch (e) { console.warn("Riconnessione:", e); }
+    try { await enableNetwork(db); } catch (e) { console.warn("Riconnessione:", e); }
+    dbReconnecting = false;
+}
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { dbHiddenAt = Date.now(); return; }
+    if (dbHiddenAt && Date.now() - dbHiddenAt > 2000) reconnectDb();
+    dbHiddenAt = 0;
+});
+window.addEventListener("online", () => reconnectDb());
 
 const liveActive = (l) => !!(l && l.on && Date.now() - (l.at || 0) < 6 * 3600 * 1000);
 
