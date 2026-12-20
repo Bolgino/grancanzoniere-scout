@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
-import { getFirestore, collection, getDocs, getDocsFromCache, doc, updateDoc as fsUpdateDoc, addDoc as fsAddDoc, deleteDoc as fsDeleteDoc, writeBatch as fsWriteBatch, deleteField, where, getDoc, setDoc, increment, arrayUnion, arrayRemove, enableMultiTabIndexedDbPersistence, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
+import { getFirestore, initializeFirestore, collection, getDocs, getDocsFromCache, doc, updateDoc as fsUpdateDoc, addDoc as fsAddDoc, deleteDoc as fsDeleteDoc, writeBatch as fsWriteBatch, deleteField, where, getDoc, setDoc, increment, arrayUnion, arrayRemove, enableMultiTabIndexedDbPersistence, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
 import { extractChords, normalizeChord, transposeChord } from "./music-utils.js";
 import { scanSongs, fixLyrics, describeChanges, isAutoFixable, ISSUES, suspiciousChords, analyzeKey, tidyChord, layoutLine, chordDisplay, lineWithoutChords, classifyBracket, isSameSong, parseChordLine, parseBracketChordLine } from "./song-doctor.js";
@@ -100,7 +100,9 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+// Collegamento al database: se la rete del telefono blocca la connessione "in streaming" (succede con alcuni
+// operatori e Wi-Fi) Firebase passa da solo a un'altra modalità, così scalette e diretta arrivano subito.
+const db = (() => { try { return initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch (e) { return getFirestore(app); } })();
 const auth = getAuth(app);
 
 // --- REGISTRO DELLE MODIFICHE: tutte le scritture sul database passano da qui -----------------------------
@@ -383,7 +385,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); });
       });
   });
 window.loadData = loadData;
@@ -1113,6 +1115,69 @@ window.openExportModal = () => {
    ========================================== */
 // script.js - Sostituisci la funzione esistente
 
+// --- PRIMA DI STAMPARE: CANZONI TRASPOSTE ---------------------------------------------------------------
+// Prima di ogni PDF (canzoniere completo, scaletta, canzone singola) compare l'elenco delle canzoni che non
+// sono nel tono originale: per ognuna si sceglie con che accordi stamparla. Di base escono trasposte, come
+// le hai messe. Se nessuna canzone è trasposta non chiede niente.
+// Ritorna una Map id -> { trans, capo } oppure null se si annulla.
+const toneRow = (s, trans, transLabel) => ({ id: s.id, title: s.title, author: s.author, lyrics: s.lyrics,
+    trans: Number(trans) || 0, transLabel, saved: Number(s.savedTranspose) || 0, capo: capoFor(s.id, Number(trans) || 0) });
+function askPrintTones(rows) {
+    const result = new Map(rows.map(r => [r.id, { trans: r.trans, capo: 0 }]));
+    const list = rows.filter(r => r.trans !== 0 || r.saved !== r.trans);
+    if (!list.length) return Promise.resolve(result);
+    const keyTxt = (r, t) => { const k = keyOf(r.lyrics, t); return k ? ` · ${nicerName(k)}` : ""; };
+    const optionsOf = (r) => {
+        const out = [];
+        const add = (v, label) => { if (!out.some(o => o.v === v)) out.push({ v, label }); };
+        add(`t:${r.trans}`, `${r.transLabel || "Tono"}: ${r.trans ? signed(r.trans) : "originale"}${keyTxt(r, r.trans)}`);
+        if (r.saved && r.saved !== r.trans) add(`t:${r.saved}`, `Tono salvato nella canzone: ${signed(r.saved)}${keyTxt(r, r.saved)}`);
+        if (r.trans) add("t:0", `Tono originale${keyTxt(r, 0)}`);
+        if (r.capo) add(`c:${r.capo}`, `Accordi col capotasto al ${r.capo}° tasto (come su questo telefono)`);
+        return out;
+    };
+    const rowsHtml = list.map((r, i) => `<div class="print-tone-row">
+            <div class="print-tone-title">${escapeHtml(r.title || "")}${r.author ? ` <span>${escapeHtml(r.author)}</span>` : ""}</div>
+            <select class="form-select form-select-sm bg-dark text-white border-secondary" data-i="${i}">
+                ${optionsOf(r).map(o => `<option value="${o.v}">${escapeHtml(o.label)}</option>`).join("")}
+            </select>
+        </div>`).join("");
+    return new Promise(resolve => {
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; resolve(v); };
+        const sheet = openSheet({ title: list.length === 1 ? "Canzone trasposta" : `Canzoni trasposte (${list.length})`, onClose: () => finish(null), html: `
+            <p class="small mb-2">${list.length === 1 ? "Questa canzone non è nel tono originale." : "Queste canzoni non sono nel tono originale."}
+                Scegli con che accordi stamparle: di base escono <b>trasposte, come le hai messe</b>.</p>
+            ${list.length > 1 ? `<div class="d-flex flex-wrap gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-outline-light" data-all="trans"><i class="bi bi-arrow-down-up"></i> Tutte trasposte</button>
+                <button type="button" class="btn btn-sm btn-outline-light" data-all="orig"><i class="bi bi-arrow-counterclockwise"></i> Tutte nel tono originale</button>
+            </div>` : ""}
+            <div class="print-tone-list">${rowsHtml}</div>
+            <div class="print-tone-actions">
+                <button type="button" class="app-btn app-btn-ghost" data-act="cancel">Annulla</button>
+                <button type="button" class="app-btn app-btn-primary" data-act="ok"><i class="bi bi-printer-fill me-1"></i> Crea PDF</button>
+            </div>` });
+        const selects = () => [...sheet.body.querySelectorAll("select[data-i]")];
+        sheet.body.addEventListener("click", (ev) => {
+            const all = ev.target.closest("[data-all]"), act = ev.target.closest("[data-act]");
+            if (all) selects().forEach(sel => {
+                const opts = [...sel.options].map(o => o.value);
+                const pick = all.dataset.all === "orig" ? "t:0" : opts.find(v => v.startsWith("t:") && v !== "t:0");
+                if (pick && opts.includes(pick)) sel.value = pick;
+            });
+            if (!act) return;
+            if (act.dataset.act === "ok") {
+                selects().forEach(sel => {
+                    const r = list[+sel.dataset.i], [kind, n] = sel.value.split(":");
+                    result.set(r.id, kind === "c" ? { trans: r.trans, capo: Number(n) || 0 } : { trans: Number(n) || 0, capo: 0 });
+                });
+                finish(result);
+            } else finish(null);
+            sheet.close();
+        });
+    });
+}
+
 window.generateFullPDF = async () => {
     // --- LETTURA OPZIONI UI ---
     const showChords = document.getElementById("pdfShowChords").checked;
@@ -1120,6 +1185,13 @@ window.generateFullPDF = async () => {
     const includeToc = document.getElementById("pdfShowToc").checked;
     const includePageNumbers = document.getElementById("pdfShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("pdfFontSize").value;
+    const onePerPage = !!(document.getElementById("pdfOnePerPage") || {}).checked;
+
+    // Canzoni trasposte: prima di stampare chiedo con che accordi (di base nel tono salvato)
+    const printSections = ((typeof exportSectionOrder !== 'undefined' && exportSectionOrder.length > 0) ? exportSectionOrder : allSections).filter(sec => sec.included !== false);
+    const printSongs = allSongs.filter(s => printSections.some(sec => sec.name === s.category));
+    const tones = showChords ? await askPrintTones(printSongs.map(s => toneRow(s, s.savedTranspose, "Tono salvato"))) : new Map();
+    if (!tones) return;
 
     // --- CONFIGURAZIONE FONT SIZE ---
     let titleSize = 12;
@@ -1199,6 +1271,7 @@ window.generateFullPDF = async () => {
     let currentX = COL_1_X;
     let currentY = MARGIN_TOP;
     let currentCol = 1;
+    let freshPage = true;   // pagina appena iniziata (per "una canzone per foglio")
 
     const checkLimit = (heightNeeded) => {
         if (currentY + heightNeeded > MARGIN_BOTTOM) {
@@ -1264,14 +1337,19 @@ window.generateFullPDF = async () => {
             doc.setTextColor(0, 0, 0); 
             currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP;
         }
+        freshPage = true;
 
         // --- LOOP CANZONI ---
         // (Nota: questo ciclo deve essere DENTRO il ciclo delle sezioni)
         for (const s of songs) {
             
-            // *** RIGA AGGIUNTA QUI SOTTO ***
-            const songTrans = s.savedTranspose || 0; 
-            // *******************************
+            // Tonalità scelta prima di stampare (di base quella salvata); col capotasto gli accordi da suonare
+            const tone = tones.get(s.id) || { trans: s.savedTranspose || 0, capo: 0 };
+            const songTrans = tone.trans - tone.capo;
+
+            // Una canzone per foglio: ogni canzone parte da una pagina nuova
+            if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
+            freshPage = false;
 
             if (includeToc) {
                 tocData.push({ type: 'song', text: s.title, subtext: s.author, page: doc.internal.getCurrentPageInfo().pageNumber });
@@ -1318,6 +1396,12 @@ window.generateFullPDF = async () => {
 
             // Aggiorniamo la Y per il prossimo elemento
             currentY += (titleLines.length * (lineHeight + 0.5));
+
+            if (tone.capo) {
+                doc.setFont("helvetica", "bold"); doc.setFontSize(metaSize); doc.setTextColor(220, 53, 69);
+                doc.text(`Capotasto al ${tone.capo}° tasto`, currentX, currentY);
+                currentY += lineHeight;
+            }
 
 
             // Descrizione
@@ -2045,6 +2129,18 @@ window.openSetlistDetail = (id) => {
         }
     }, waitTime);
 };
+// --- TONALITÀ DELLE CANZONI NELLE SCALETTE ---------------------------------------------------------------
+// Ogni canzone della scaletta ha la sua tonalità (trans). Se nella scaletta non è mai stata cambiata (0) vale
+// quella salvata nella canzone: una canzone alzata di 2 semitoni e salvata così è a +2 anche nelle scalette
+// (elenco, esibizione, diretta e PDF). transSet = tonalità scelta apposta nella scaletta (anche se è 0).
+const itemId = (it) => (typeof it === "string" ? it : it && it.id);
+function itemTrans(it, song) {
+    const own = it && typeof it === "object" ? (Number(it.trans) || 0) : 0;
+    if (own || (it && typeof it === "object" && it.transSet)) return own;
+    const s = song || allSongs.find(x => x.id === itemId(it));
+    return (s && Number(s.savedTranspose)) || 0;
+}
+
 window.renderActiveSetlistSongs = () => {
     const sl = allSetlists.find(s => s.id === currentSetlistId); 
     if(!sl) return; 
@@ -2059,7 +2155,7 @@ window.renderActiveSetlistSongs = () => {
 
     sl.songs.forEach((item, idx) => {
         const sId = typeof item === 'string' ? item : item.id; 
-        const savedTrans = typeof item === 'object' ? (item.trans || 0) : 0; 
+        const savedTrans = itemTrans(item); 
         const song = allSongs.find(s => s.id === sId); 
         if(!song) return; 
         
@@ -2067,7 +2163,7 @@ window.renderActiveSetlistSongs = () => {
         
         // NOTA: Aggiunta classe 'setlist-item-controls' al div dei bottoni
         c.innerHTML += `
-        <div class="list-group-item p-3" id="setlist-item-${idx}">
+        <div class="list-group-item p-3" id="setlist-item-${idx}" data-song="${escapeHtml(sId)}">
             <div class="d-flex justify-content-between align-items-start">
                 <div class="text-truncate" style="cursor:pointer; flex-grow: 1;" onclick="document.getElementById('preview-box-${idx}').classList.toggle('d-none')">
                     <strong class="text-primary">${idx + 1}. ${escapeHtml(song.title)}</strong>
@@ -2101,7 +2197,7 @@ window.renderActiveSetlistSongs = () => {
     });
 };
 window.changeSetlistPreviewTone = (idx, songId, delta) => { const badge = document.getElementById(`badge-trans-${idx}`); const snippetDiv = document.getElementById(`snippet-content-${idx}`); let currentVal = parseInt(badge.getAttribute('data-val')); let newVal = currentVal + delta; badge.setAttribute('data-val', newVal); badge.innerText = `Tono: ${newVal > 0 ? '+' + newVal : newVal}`; badge.classList.remove('bg-light', 'text-dark'); badge.classList.add('bg-warning', 'text-dark'); const song = allSongs.find(s => s.id === songId); if (song) snippetDiv.innerHTML = generateSnippetHtml(song.lyrics, newVal); };
-window.saveSetlistSongTone = async (idx) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if(!sl) return; const badge = document.getElementById(`badge-trans-${idx}`); const finalVal = parseInt(badge.getAttribute('data-val')); const newSongs = [...sl.songs]; let item = newSongs[idx]; if (typeof item === 'string') item = { id: item, trans: 0 }; else item = { ...item }; item.trans = finalVal; newSongs[idx] = item; try { await updateDoc(doc(db, "setlists", currentSetlistId), { songs: newSongs }); } catch (e) { return showToast("Errore salvataggio: " + e.message, "danger"); } sl.songs = newSongs; badge.classList.remove('bg-warning'); badge.classList.add('bg-light'); showToast("Tonalità salvata!", "success"); };
+window.saveSetlistSongTone = async (idx) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if(!sl) return; const badge = document.getElementById(`badge-trans-${idx}`); const finalVal = parseInt(badge.getAttribute('data-val')); const newSongs = [...sl.songs]; let item = newSongs[idx]; if (typeof item === 'string') item = { id: item, trans: 0 }; else item = { ...item }; item.trans = finalVal; item.transSet = true; newSongs[idx] = item; try { await updateDoc(doc(db, "setlists", currentSetlistId), { songs: newSongs }); } catch (e) { return showToast("Errore salvataggio: " + e.message, "danger"); } sl.songs = newSongs; badge.classList.remove('bg-warning'); badge.classList.add('bg-light'); showToast("Tonalità salvata!", "success"); };
 function generateSnippetHtml(lyrics, transposeVal) {
     if (!lyrics) return "...";
     
@@ -2121,12 +2217,84 @@ function generateSnippetHtml(lyrics, transposeVal) {
     }).join(''); 
 }
 window.deleteActiveSetlist = () => window.confirmModal("Eliminare questa scaletta?", async () => { try { await deleteDoc(doc(db, "setlists", currentSetlistId)); await loadData(); window.openSetlistsView(); showToast("Scaletta eliminata"); } catch(e) { showToast("Errore eliminazione", "danger"); } });
+// --- SCALETTE IN TEMPO REALE ----------------------------------------------------------------------------
+// Quando qualcuno cambia una scaletta (canzoni, ordine, tonalità, nome) o ne crea / elimina una, sugli altri
+// telefoni cambia subito, senza ricaricare. La canzone in corso nella diretta ha il suo ascolto (watchLive).
+let setlistsUnsub = null;
+const setlistSig = (sl) => JSON.stringify([sl.name ?? "", sl.songs || []]);
+function watchSetlists() {
+    if (setlistsUnsub) return;
+    try {
+        setlistsUnsub = onSnapshot(collection(db, "setlists"), (snap) => {
+            const seen = new Set(), changed = new Set();
+            snap.forEach(d => {
+                seen.add(d.id);
+                if (d.metadata && d.metadata.hasPendingWrites) return;   // modifica fatta da qui: è già in pagina
+                const data = d.data();
+                shadow.set(`setlists/${d.id}`, deepCopy(data));          // per il registro delle modifiche
+                const obj = { id: d.id, ...data };
+                obj.name = String(obj.name ?? "");
+                if (!Array.isArray(obj.songs)) obj.songs = [];
+                const old = allSetlists.find(x => x.id === d.id);
+                if (!old) { allSetlists.push(obj); changed.add(d.id); return; }
+                const was = setlistSig(old);
+                Object.keys(old).forEach(k => { if (k !== "id" && !k.startsWith("_") && !(k in obj)) delete old[k]; });
+                Object.assign(old, obj);
+                if (setlistSig(old) !== was) changed.add(d.id);
+            });
+            // eliminate da un altro telefono (solo con i dati del server: la copia sul telefono può essere incompleta)
+            if (!snap.metadata.fromCache) {
+                for (let i = allSetlists.length - 1; i >= 0; i--) {
+                    const id = allSetlists[i].id;
+                    if (!seen.has(id)) { allSetlists.splice(i, 1); shadow.delete(`setlists/${id}`); changed.add(id); }
+                }
+            }
+            if (!changed.size) return;
+            allSetlists.sort((a, b) => a.name.localeCompare(b.name));
+            refreshSetlistViews(changed);
+        }, (err) => console.warn("Scalette in tempo reale non disponibili:", err));
+    } catch (e) { console.warn(e); }
+}
+function refreshSetlistViews(changed) {
+    const view = document.getElementById("view-setlists");
+    if (!view || !view.classList.contains("active")) return;
+    const detail = document.getElementById("activeSetlistDetail");
+    if (!currentSetlistId || !detail || detail.style.display !== "block") return window.renderSetlistsList();
+    if (!changed.has(currentSetlistId)) return;
+    const sl = allSetlists.find(s => s.id === currentSetlistId);
+    if (!sl) {
+        detail.style.display = "none";
+        currentSetlistId = null;
+        window.renderSetlistsList();
+        return notify("Questa scaletta è stata eliminata da un altro telefono.", "warning", { duration: 4000 });
+    }
+    document.getElementById("activeSetlistTitle").innerText = sl.name;
+    // ridisegno tenendo aperte le anteprime aperte e i cambi di tono non ancora salvati
+    const c = document.getElementById("setlistSongsContainer");
+    const open = new Set(), pending = new Map();
+    c.querySelectorAll("[data-song]").forEach(el => {
+        const idx = el.id.replace("setlist-item-", "");
+        const box = document.getElementById(`preview-box-${idx}`), badge = document.getElementById(`badge-trans-${idx}`);
+        if (box && !box.classList.contains("d-none")) open.add(el.dataset.song);
+        if (badge && badge.classList.contains("bg-warning")) pending.set(el.dataset.song, parseInt(badge.getAttribute("data-val")) || 0);
+    });
+    window.renderActiveSetlistSongs();
+    c.querySelectorAll("[data-song]").forEach(el => {
+        const idx = +el.id.replace("setlist-item-", ""), id = el.dataset.song;
+        if (open.has(id)) { const box = document.getElementById(`preview-box-${idx}`); if (box) box.classList.remove("d-none"); }
+        if (pending.has(id)) {
+            const badge = document.getElementById(`badge-trans-${idx}`);
+            if (badge) window.changeSetlistPreviewTone(idx, id, pending.get(id) - (parseInt(badge.getAttribute("data-val")) || 0));
+        }
+    });
+}
+
 async function updateSetlistSongs(setlistId, newSongsArray) { try { const localSl = allSetlists.find(s => s.id === setlistId); if(localSl) localSl.songs = newSongsArray; if(currentSetlistId === setlistId) window.renderActiveSetlistSongs(); await updateDoc(doc(db, "setlists", setlistId), { songs: newSongsArray }); } catch(e) { showToast("Errore sync", "danger"); await loadData(); } }
 window.moveSetlistSong = (idx, dir) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; if (idx + dir < 0 || idx + dir >= sl.songs.length) return; const newSongs = [...sl.songs]; const temp = newSongs[idx]; newSongs[idx] = newSongs[idx + dir]; newSongs[idx + dir] = temp; updateSetlistSongs(currentSetlistId, newSongs); };
 window.removeFromSetlist = (idx) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; const newSongs = [...sl.songs]; newSongs.splice(idx, 1); updateSetlistSongs(currentSetlistId, newSongs); };
 window.openAddToSetlistModal = () => { const c = document.getElementById('setlistSelectorContainer'); c.innerHTML = ""; if (allSetlists.length === 0) c.innerHTML = "<div class='small text-muted text-center'>Nessuna scaletta.</div>"; else allSetlists.forEach(sl => { c.innerHTML += `<button class="list-group-item list-group-item-action py-2" onclick="window.addSongToSetlistId('${sl.id}')">${escapeHtml(sl.name)}</button>`; }); mAddToSetlist.show(); };
 window.createNewSetlistFromModal = async () => { const name = await appPrompt("Come la chiamiamo?", "", { title: "Nuova scaletta", okText: "Crea", placeholder: "Es. Fuoco di bivacco" }); if(name) { try { const docRef = await addDoc(collection(db, "setlists"), { name: name, songs: [], createdAt: Date.now() }); try { const mine = JSON.parse(localStorage.getItem('mySetlists')) || []; mine.push(docRef.id); localStorage.setItem('mySetlists', JSON.stringify(mine)); } catch (err) {} await loadData(); window.addSongToSetlistId(docRef.id); } catch(e) { showToast("Errore"); } } };
-window.addSongToSetlistId = async (setId) => { const sl = allSetlists.find(s => s.id === setId); if (sl) { const isPresent = sl.songs.some(item => { const id = typeof item === 'string' ? item : item.id; return id === currentSongId; }); if (isPresent) { showToast("Già presente", 'warning'); return; } try { const newSongEntry = { id: currentSongId, trans: 0 }; await updateDoc(doc(db, "setlists", setId), { songs: arrayUnion(newSongEntry) }); sl.songs.push(newSongEntry); showToast(`Aggiunta a "${sl.name}"`, 'success'); mAddToSetlist.hide(); } catch (e) { showToast("Errore", 'danger'); } } };
+window.addSongToSetlistId = async (setId) => { const sl = allSetlists.find(s => s.id === setId); if (sl) { const isPresent = sl.songs.some(item => { const id = typeof item === 'string' ? item : item.id; return id === currentSongId; }); if (isPresent) { showToast("Già presente", 'warning'); return; } try { const opened = allSongs.find(x => x.id === currentSongId); const newSongEntry = { id: currentSongId, trans: currentTranspose || 0 }; if ((currentTranspose || 0) !== ((opened && opened.savedTranspose) || 0)) newSongEntry.transSet = true; await updateDoc(doc(db, "setlists", setId), { songs: arrayUnion(newSongEntry) }); if (!sl.songs.some(x => itemId(x) === currentSongId)) sl.songs.push(newSongEntry); showToast(`Aggiunta a "${sl.name}"`, 'success'); mAddToSetlist.hide(); } catch (e) { showToast("Errore", 'danger'); } } };
 window.openSetlistExportModal = () => { document.getElementById('setlistCoverInputModal').value = ""; mExportSetlist.show(); };
 window.confirmSetlistPDF = async () => {
     const sl = allSetlists.find(s => s.id === currentSetlistId);
@@ -2138,6 +2306,7 @@ window.confirmSetlistPDF = async () => {
     const includeToc = document.getElementById("setlistShowToc").checked;
     const includePageNumbers = document.getElementById("setlistShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("setlistFontSize").value;
+    const onePerPage = !!(document.getElementById("setlistOnePerPage") || {}).checked;
 
     // Configurazione Font (Identica al PDF completo)
     let titleSize = 12, metaSize = 9, lyricSize = 9, chordSize = 9, lineHeight = 5;
@@ -2150,6 +2319,12 @@ window.confirmSetlistPDF = async () => {
     }
 
     mExportSetlist.hide();
+    // Canzoni trasposte: prima di stampare chiedo con che accordi (di base nel tono della scaletta)
+    const tones = showChords ? await askPrintTones(sl.songs.map(it => {
+        const s = allSongs.find(x => x.id === itemId(it));
+        return s ? toneRow(s, itemTrans(it, s), "Tono della scaletta") : null;
+    }).filter(Boolean)) : new Map();
+    if (!tones) { mExportSetlist.show(); return; }
     document.getElementById("loadingOverlay").style.display = "flex";
 
     try {
@@ -2210,12 +2385,13 @@ window.confirmSetlistPDF = async () => {
         let currentY = MARGIN_TOP;
         let pageOneStartY = MARGIN_TOP; // SALVIAMO LA Y INIZIALE DELLA PAGINA 1
         
-        if (!hasCover && !includeToc && doc.internal.getNumberOfPages() === 1) {
+        if (!hasCover && doc.internal.getNumberOfPages() === 1) { // pagina col nome della scaletta in alto (anche con l'indice)
             currentY = 35;
             pageOneStartY = 35; // Aggiorniamo se c'è il titolo
         }
         
         let currentCol = 1;
+        let freshPage = true;   // pagina appena iniziata (per "una canzone per foglio")
         
         const checkLimit = (heightNeeded) => {
             if (currentY + heightNeeded > MARGIN_BOTTOM) {
@@ -2223,7 +2399,7 @@ window.confirmSetlistPDF = async () => {
                     currentCol = 2;
                     currentX = COL_2_X;
                     // FIX: Controlliamo se siamo sulla pagina col titolo
-                    const isTitlePage = (!hasCover && !includeToc && doc.internal.getNumberOfPages() === 1);
+                    const isTitlePage = (!hasCover && doc.internal.getNumberOfPages() === 1);
                     currentY = isTitlePage ? pageOneStartY : MARGIN_TOP;
                     // Fix: se siamo a pag 1 e c'è titolo, la colonna 2 deve partire dall'alto (MARGIN_TOP), non sotto il titolo
                 } else {
@@ -2240,9 +2416,15 @@ window.confirmSetlistPDF = async () => {
         // --- LOOP CANZONI ---
         for (const item of sl.songs) {
             const sId = typeof item === 'string' ? item : item.id;
-            const sTrans = typeof item === 'object' ? (item.trans || 0) : 0;
             const s = allSongs.find(x => x.id === sId);
             if(!s) continue;
+            // Tonalità scelta prima di stampare (di base quella della scaletta); col capotasto gli accordi da suonare
+            const tone = tones.get(sId) || { trans: itemTrans(item, s), capo: 0 };
+            const sTrans = tone.trans - tone.capo;
+
+            // Una canzone per foglio: ogni canzone parte da una pagina nuova
+            if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
+            freshPage = false;
             
             if(includeToc) {
                 tocData.push({ title: s.title, page: doc.internal.getCurrentPageInfo().pageNumber });
@@ -2255,6 +2437,12 @@ window.confirmSetlistPDF = async () => {
             const titleLines = doc.splitTextToSize((s.title || "").toUpperCase(), COL_WIDTH);
             doc.text(titleLines, currentX, currentY);
             currentY += (titleLines.length * (lineHeight));
+
+            if (tone.capo) {
+                doc.setFont("helvetica", "bold"); doc.setFontSize(metaSize); doc.setTextColor(220, 53, 69);
+                doc.text(`Capotasto al ${tone.capo}° tasto`, currentX, currentY);
+                currentY += lineHeight;
+            }
             
             // Autore
             if(s.author) {
@@ -2585,12 +2773,16 @@ window.generateFullTxtList = () => {
     a.click();
 };
 
-window.exportSinglePDF = () => {
+window.exportSinglePDF = async () => {
     if(!isAdmin) return;
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ format: 'a4', orientation: 'portrait', unit: 'mm' }); 
     const s = allSongs.find(x => x.id === currentSongId);
     const showChords = !document.getElementById('previewArea').classList.contains('hide-chords');
+    // Canzone trasposta: prima di stampare chiedo con che accordi (di base come la vedi ora)
+    const tones = showChords && s ? await askPrintTones([toneRow({ ...s, lyrics: document.getElementById("lyricsEditor").value }, currentTranspose, "Come la vedi ora")]) : new Map();
+    if (!tones) return;
+    const tone = (s && tones.get(s.id)) || { trans: currentTranspose, capo: 0 };
     doc.setTextColor(0, 51, 102); 
     doc.setFont("helvetica", "bold"); doc.setFontSize(22);
     doc.text(s.title, 20, 30);
@@ -2600,6 +2792,10 @@ window.exportSinglePDF = () => {
     let info = s.author || "";
     if (s.year) info += ` (${s.year})`;
     doc.text(info, 20, 40);
+    if (tone.capo) {
+        doc.setFont("helvetica", "bold"); doc.setTextColor(220, 53, 69);
+        doc.text(`Capotasto al ${tone.capo}° tasto`, 190, 40, { align: 'right' });
+    }
 
     if(s.description) {
         doc.setFont("helvetica", "italic"); 
@@ -2645,7 +2841,7 @@ window.exportSinglePDF = () => {
             let lastChordEnd = 0; 
             parts.forEach(p => {
                 if(p.startsWith("[")) {
-                    let c = chordDisplay(p.replace(/[\[\]]/g,''), currentTranspose);
+                    let c = chordDisplay(p.replace(/[\[\]]/g,''), tone.trans - tone.capo);
                     doc.setTextColor(220, 53, 69); doc.setFont(undefined, 'bold');
                     if (lineX < lastChordEnd) lineX = lastChordEnd; // [Do][Sol]: non sovrapporre i due accordi
                     doc.text(c, lineX, currentY);
@@ -4022,7 +4218,7 @@ function keyOf(lyrics, trans) {
         return transposeChord(normalizeChord(a.key), trans || 0);
     } catch (e) { return ""; }
 }
-const toPerformList = (songs) => (songs || []).map(it => typeof it === "string" ? { id: it, trans: 0 } : { id: it.id, trans: it.trans || 0 })
+const toPerformList = (songs) => (songs || []).map(it => ({ id: itemId(it), trans: itemTrans(it) }))
     .filter(it => allSongs.some(s => s.id === it.id));
 
 async function performKeepAwake(on) {
