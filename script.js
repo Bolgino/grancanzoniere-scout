@@ -6,6 +6,7 @@ import { scanSongs, fixLyrics, describeChanges, isAutoFixable, ISSUES, suspiciou
 import { notify, appConfirm, appPrompt, openSheet, closeAllSheets } from "./ui.js";
 import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
+import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";
@@ -394,6 +395,104 @@ enableMultiTabIndexedDbPersistence(db)
       });
   });
 window.loadData = loadData;
+// --- CANZONI IN TEMPO REALE ------------------------------------------------------------------------------
+// Le canzoni arrivano da un ascolto continuo invece che da una lettura sola: quando qualcuno corregge una
+// canzone, su tutti i telefoni si aggiornano subito elenco, canzone aperta, esibizione/diretta e scalette.
+// (Una sola lettura all'apertura come prima, poi solo le canzoni cambiate.)
+let songsUnsub = null, songsFirst = null, lastSongsSnap = null;
+function songsLive() {
+    if (songsFirst) return songsFirst.then(() => lastSongsSnap);
+    songsFirst = new Promise((resolve, reject) => {
+        let done = false, waited = false;
+        const finish = () => { if (!done && lastSongsSnap) { done = true; resolve(lastSongsSnap); } };
+        setTimeout(() => { waited = true; finish(); }, 5000);
+        try {
+            songsUnsub = onSnapshot(collection(db, "songs"), { includeMetadataChanges: true }, (snap) => {
+                const firstTime = !done;
+                lastSongsSnap = snap;
+                if (firstTime) {
+                    // in linea aspetto i dati del server (la copia sul telefono può essere vecchia), al massimo 5 s
+                    if (snap.metadata.fromCache && navigator.onLine && !waited) return;
+                    return finish();
+                }
+                applySongChanges(snap.docChanges());
+            }, (err) => {
+                console.warn("Canzoni in tempo reale non disponibili:", err);
+                if (!done) { done = true; songsFirst = null; songsUnsub = null; reject(err); }
+            });
+        } catch (e) { songsFirst = null; reject(e); }
+    });
+    return songsFirst;
+}
+
+function applySongChanges(changes) {
+    if (!changes.length) return;
+    const remote = new Set(), removed = new Set(), prevSaved = new Map();
+    changes.forEach(ch => {
+        const id = ch.doc.id, pending = ch.doc.metadata && ch.doc.metadata.hasPendingWrites;
+        const i = allSongs.findIndex(x => x.id === id);
+        if (ch.type === "removed") {
+            if (i >= 0) allSongs.splice(i, 1);
+            shadow.delete(`songs/${id}`);
+            if (!pending) { removed.add(id); remote.add(id); }
+            return;
+        }
+        const data = ch.doc.data();
+        data.title = String(data.title ?? "");
+        if (!pending) shadow.set(`songs/${id}`, deepCopy(data));   // per il registro delle modifiche
+        if (data.title.startsWith("Info")) { if (i >= 0) allSongs.splice(i, 1); return; }
+        if (i < 0) allSongs.push({ id, ...data });
+        else {
+            const old = allSongs[i];
+            prevSaved.set(id, old.savedTranspose || 0);
+            Object.keys(old).forEach(k => { if (k !== "id" && !(k in data)) delete old[k]; });
+            Object.assign(old, data);
+        }
+        if (!pending) remote.add(id);    // le modifiche fatte da qui le ha già sistemate chi le ha fatte
+    });
+    if (remote.size) refreshSongViews(remote, removed, prevSaved);
+}
+
+function refreshSongViews(changed, removed, prevSaved = new Map()) {
+    window.updateTotalSongsCounter();
+    const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
+    // elenco di una sezione: ridisegno tenendo la ricerca e quante canzoni erano mostrate
+    if (active("view-list") && currentCategory) {
+        const shown = currentRenderLimit;
+        window.filterSectionList();
+        while (currentRenderLimit < shown && currentRenderLimit < currentRenderList.length) window.loadMoreSongs();
+    }
+    // canzone aperta
+    if (active("view-editor") && currentSongId && changed.has(currentSongId)) {
+        const s = allSongs.find(x => x.id === currentSongId);
+        if (!s || removed.has(currentSongId)) notify("Questa canzone è stata eliminata da un altro telefono.", "warning");
+        else if (hasUnsavedChanges) {
+            notify("Questa canzone è stata modificata da un altro telefono. Le tue modifiche non salvate sono ancora qui.", "warning",
+                { actions: [{ label: "Carica la nuova", onClick: () => { hasUnsavedChanges = false; window.openEditor(s.id); } }] });
+        } else {
+            const ed = document.getElementById("lyricsEditor");
+            // il tono segue quello salvato, se non l'avevi cambiato tu
+            const followSaved = !prevSaved.has(s.id) || currentTranspose === prevSaved.get(s.id);
+            document.getElementById("editorTitle").innerText = s.title;
+            document.getElementById("editorAuthor").innerText = s.author || "";
+            document.getElementById("editorMeta").innerText = [s.description, s.year ? `(${s.year})` : ""].filter(Boolean).join(" - ");
+            try { renderEditorTags(s); renderEditorReports(s); } catch (e) { /* niente */ }
+            if (ed && ed.value !== (s.lyrics || "")) ed.value = s.lyrics || "";
+            if (followSaved) {
+                currentTranspose = s.savedTranspose || 0;
+                document.getElementById("toneDisplay").innerText = currentTranspose === 0 ? "0" : (currentTranspose > 0 ? "+" : "") + currentTranspose;
+            }
+            window.renderPreview();
+            notify("Canzone aggiornata.", "info", { duration: 2000 });
+        }
+    }
+    // esibizione / diretta: ridisegno la canzone in corso (e la "prossima") senza perdere il punto
+    if (perform && perform.list.some(it => changed.has(it.id))) renderPerform(true);
+    // scaletta aperta
+    const sl = currentSetlistId && allSetlists.find(x => x.id === currentSetlistId);
+    if (sl && active("view-setlists") && sl.songs.some(it => changed.has(itemId(it)))) refreshSetlistViews(new Set([sl.id]));
+}
+
 async function loadData() {
     const reloadStart = performance.now();
     // Ricaricamenti successivi (dopo un salvataggio, un login...): frase random mentre arrivano i dati
@@ -407,7 +506,7 @@ async function loadData() {
             : getDocsFromCache(collection(db, name)).catch(() => getDocs(collection(db, name)));
         const [secSnap, songSnap, setlistSnap] = await Promise.all([
             readCol("sections"),
-            readCol("songs"),
+            songsLive().catch(() => readCol("songs")),   // canzoni: ascolto in tempo reale (vedi sotto)
             readCol("setlists")
         ]);
         allSections = [];
@@ -1191,6 +1290,44 @@ function askPrintTones(rows) {
     });
 }
 
+// Altezza (mm) del testo di una canzone nel PDF completo e nella scaletta, senza stamparlo: stessi a capo
+// della stampa. Serve per "Non spezzare le canzoni".
+function pdfLyricsHeight(doc, lyrics, { showChords, trans, lineHeight, colWidth, lyricSize, chordSize }) {
+    let h = 0;
+    for (let l of (lyrics || "").split("\n")) {
+        l = l.replace(/\*\*|__/g, '');
+        const parts = l.split(/(\[.*?\])/);
+        const hasChords = parts.some(p => p.startsWith("["));
+        if (hasChords && showChords) {
+            let lineX = 0, lastChordEnd = 0;
+            parts.forEach(p => {
+                if (p.startsWith("[")) {
+                    const c = chordDisplay(p.replace(/[\[\]]/g, ''), trans);
+                    doc.setFont(undefined, 'bold'); doc.setFontSize(chordSize);
+                    if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    const w = doc.getTextWidth(c);
+                    if (lineX + w > colWidth && lineX > 0) { h += lineHeight + 4; lineX = 0; lastChordEnd = 0; }
+                    lastChordEnd = lineX + w + 1;
+                } else {
+                    doc.setFont(undefined, 'normal'); doc.setFontSize(lyricSize);
+                    p.split(/(\s+)/).forEach(word => {
+                        if (!word) return;
+                        const w = doc.getTextWidth(word);
+                        if (lineX + w > colWidth && lineX > 0) { if (word.trim() === "") return; h += lineHeight + 4; lineX = 0; lastChordEnd = 0; }
+                        lineX += w;
+                        if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    });
+                }
+            });
+            h += lineHeight + 4;
+        } else {
+            doc.setFont(undefined, 'normal'); doc.setFontSize(lyricSize);
+            h += doc.splitTextToSize(lineWithoutChords(l), colWidth).length * lineHeight;
+        }
+    }
+    return h;
+}
+
 window.generateFullPDF = async () => {
     // --- LETTURA OPZIONI UI ---
     const showChords = document.getElementById("pdfShowChords").checked;
@@ -1199,6 +1336,7 @@ window.generateFullPDF = async () => {
     const includePageNumbers = document.getElementById("pdfShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("pdfFontSize").value;
     const onePerPage = !!(document.getElementById("pdfOnePerPage") || {}).checked;
+    const keepTogether = !!(document.getElementById("pdfKeepTogether") || {}).checked;
 
     // Canzoni trasposte: prima di stampare chiedo con che accordi (di base nel tono salvato)
     const printSections = ((typeof exportSectionOrder !== 'undefined' && exportSectionOrder.length > 0) ? exportSectionOrder : allSections).filter(sec => sec.included !== false);
@@ -1364,11 +1502,25 @@ window.generateFullPDF = async () => {
             if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
             freshPage = false;
 
-            if (includeToc) {
-                tocData.push({ type: 'song', text: s.title, subtext: s.author, page: doc.internal.getCurrentPageInfo().pageNumber });
+            // Non spezzare le canzoni: se non sta nello spazio rimasto ma sta intera in una colonna, parte da quella dopo
+            if (keepTogether && !onePerPage && currentY > MARGIN_TOP + 0.5) {
+                let authW = 0;
+                if (s.author) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize); authW = doc.getTextWidth(s.year ? `${s.author} (${s.year})` : s.author); }
+                doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize);
+                let h = doc.splitTextToSize(s.title.toUpperCase(), s.author ? (COL_WIDTH - authW - 3) : COL_WIDTH).length * (lineHeight + 0.5);
+                if (tone.capo) h += lineHeight;
+                if (s.description) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize - 1); h += doc.splitTextToSize(s.description, COL_WIDTH - 4).length * 3.5 + 6; }
+                else h += 2;
+                h += 4 + pdfLyricsHeight(doc, s.lyrics, { showChords, trans: songTrans, lineHeight, colWidth: COL_WIDTH, lyricSize, chordSize });
+                if (h <= MARGIN_BOTTOM - MARGIN_TOP && currentY + h > MARGIN_BOTTOM) checkLimit(h);
             }
 
             checkLimit(25);
+
+            // nell'indice la pagina dove la canzone comincia davvero (dopo l'eventuale salto di colonna o pagina)
+            if (includeToc) {
+                tocData.push({ type: 'song', text: s.title, subtext: s.author, page: doc.internal.getCurrentPageInfo().pageNumber });
+            }
 
             // 1. Calcoliamo PRIMA quanto spazio occupa l'autore
             let authTxt = "";
@@ -2320,6 +2472,7 @@ window.confirmSetlistPDF = async () => {
     const includePageNumbers = document.getElementById("setlistShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("setlistFontSize").value;
     const onePerPage = !!(document.getElementById("setlistOnePerPage") || {}).checked;
+    const keepTogether = !!(document.getElementById("setlistKeepTogether") || {}).checked;
 
     // Configurazione Font (Identica al PDF completo)
     let titleSize = 12, metaSize = 9, lyricSize = 9, chordSize = 9, lineHeight = 5;
@@ -2439,11 +2592,24 @@ window.confirmSetlistPDF = async () => {
             if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
             freshPage = false;
             
+            // Non spezzare le canzoni: se non sta nello spazio rimasto ma sta intera in una colonna, parte da quella dopo
+            if (keepTogether && !onePerPage && currentY > MARGIN_TOP + 0.5) {
+                doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize);
+                let h = doc.splitTextToSize((s.title || "").toUpperCase(), COL_WIDTH).length * lineHeight;
+                if (tone.capo) h += lineHeight;
+                h += 2;
+                if (s.description) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize - 1); h += doc.splitTextToSize(s.description, COL_WIDTH - 4).length * 3.5 + 6; }
+                else h += 2;
+                h += 4 + pdfLyricsHeight(doc, s.lyrics, { showChords, trans: sTrans, lineHeight, colWidth: COL_WIDTH, lyricSize, chordSize });
+                if (h <= MARGIN_BOTTOM - MARGIN_TOP && currentY + h > MARGIN_BOTTOM) checkLimit(h);
+            }
+
+            checkLimit(30);
+
+            // nell'indice la pagina dove la canzone comincia davvero (dopo l'eventuale salto di colonna o pagina)
             if(includeToc) {
                 tocData.push({ title: s.title, page: doc.internal.getCurrentPageInfo().pageNumber });
             }
-            
-            checkLimit(30);
 
             // Titolo
             doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize); doc.setTextColor(0, 51, 102);
@@ -2850,6 +3016,9 @@ window.exportSinglePDF = async () => {
         const hasChords = parts.some(p => p.startsWith("["));
         let lineX = MARGIN;
 
+        // le righe lunghe vanno a capo dentro il foglio (prima uscivano a destra), accordi compresi
+        const RIGHT = 190;
+        const newRow = (h) => { currentY += h; if (currentY > 270) { doc.addPage(); currentY = 20; } lineX = MARGIN; };
         if (hasChords && showChords) {
             let lastChordEnd = 0; 
             parts.forEach(p => {
@@ -2857,23 +3026,30 @@ window.exportSinglePDF = async () => {
                     let c = chordDisplay(p.replace(/[\[\]]/g,''), tone.trans - tone.capo);
                     doc.setTextColor(220, 53, 69); doc.setFont(undefined, 'bold');
                     if (lineX < lastChordEnd) lineX = lastChordEnd; // [Do][Sol]: non sovrapporre i due accordi
-                    doc.text(c, lineX, currentY);
                     const chordWidth = doc.getTextWidth(c);
+                    if (lineX + chordWidth > RIGHT && lineX > MARGIN) { newRow(10); lastChordEnd = 0; }
+                    doc.text(c, lineX, currentY);
                     lastChordEnd = lineX + chordWidth + 1.5; 
                 } else {
                     doc.setTextColor(0); doc.setFont(undefined, 'normal');
-                    doc.text(p, lineX, currentY + 5);
-                    const textWidth = doc.getTextWidth(p);
-                    lineX += textWidth;
-                    if (lineX < lastChordEnd) {
-                        lineX = lastChordEnd;
-                    }
+                    p.split(/(\s+)/).forEach(word => {
+                        if (!word) return;
+                        const w = doc.getTextWidth(word);
+                        if (lineX + w > RIGHT && lineX > MARGIN) {
+                            if (word.trim() === "") return;
+                            newRow(10); lastChordEnd = 0;
+                        }
+                        doc.text(word, lineX, currentY + 5);
+                        lineX += w;
+                        if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    });
                 }
             });
             currentY += 10; 
         } else {
             doc.setTextColor(0); doc.setFont(undefined, 'normal');
-            doc.text(lineWithoutChords(l), MARGIN, currentY); // prima, con gli accordi nascosti, stampava "[Do]testo"
+            const rows = doc.splitTextToSize(lineWithoutChords(l), RIGHT - MARGIN); // prima, con gli accordi nascosti, stampava "[Do]testo"
+            rows.forEach((row, k) => { if (k) newRow(7); doc.text(row, MARGIN, currentY); });
             currentY += 7;
         }
     }
@@ -4323,6 +4499,7 @@ window.closePerform = (fromPop = false) => {
     clearTimeout(playTimer);
     if (autoScrollInterval) autoScrollInternal(false);
     if (perform.lead) pushLive(false);
+    markFollowing(false);
     if (perform.unsub) try { perform.unsub(); } catch (e) {}
     perform = null;
     scrollContainer = null;
@@ -4410,6 +4587,9 @@ function pushLive(on = true) {
     if (!perform || !perform.setlistId) return;
     const it = perform.list[perform.index];
     const live = { on, index: perform.index, songId: it ? it.id : null, at: Date.now(), by: deviceId };
+    // inizio della diretta: chi segue da prima non conta (resta uguale passando il comando)
+    live.since = (perform.live && perform.live.on && perform.live.since) || live.at;
+    if (on && perform.handoffAt && Date.now() - perform.handoffAt < HANDOFF_MS) live.handoff = perform.handoffAt;
     perform.live = live;
     updateDoc(doc(db, "setlists", perform.setlistId), { live }).catch(err => notify("Diretta non inviata: " + err.message, "warning"));
 }
@@ -4464,7 +4644,23 @@ function watchLive() {
                 }
             }
             const l = data.live || null;
+            perform.seenMap = data.liveSeen || {};
+            // un altro telefono ha preso il comando di questa diretta (stesso inizio): chi guidava ora lo segue
+            if (perform.lead && liveActive(l) && l.by !== deviceId && perform.live && l.since === perform.live.since) {
+                perform.lead = false;
+                perform.follow = true;
+                perform.handoffAt = 0;
+                perform.lastLiveAt = null;
+                closeAllSheets();
+                notify("Ora guida un altro telefono: lo segui tu.", "info", { duration: 4000 });
+            }
             if (!perform.lead) perform.live = l;
+            // chi guida offre il comando: chi segue può prenderlo
+            if (!perform.lead && liveActive(l) && l.by !== deviceId && l.handoff && Date.now() - l.handoff < HANDOFF_MS && l.handoff !== perform.seenHandoff) {
+                perform.seenHandoff = l.handoff;
+                notify("Chi guida passa il comando della diretta.", "info",
+                    { duration: 15000, actions: [{ label: "Prendi il comando", onClick: () => window.takeLiveLead() }] });
+            }
             if (perform.follow && liveActive(l) && l.by !== deviceId && l.at !== perform.lastLiveAt) {
                 perform.lastLiveAt = l.at;
                 jumpToLive(l);
@@ -4481,10 +4677,12 @@ function updateLiveUi() {
     if (!perform) return;
     const other = !perform.lead && liveActive(perform.live) && perform.live.by !== deviceId;
     b.className = "perform-btn live-btn" + (perform.lead ? " leading" : perform.follow ? " following" : other ? " available" : "");
-    b.innerHTML = perform.lead ? '<i class="bi bi-broadcast"></i><span>In diretta</span>'
+    const n = perform.lead ? followersCount() : 0;
+    b.innerHTML = perform.lead ? `<i class="bi bi-broadcast"></i><span>In diretta${n ? ` · <i class="bi bi-people-fill"></i> ${n}` : ""}</span>`
         : perform.follow ? `<i class="bi bi-people-fill"></i><span>${other ? "Segui" : "In attesa"}</span>`
         : other ? '<i class="bi bi-broadcast"></i><span>Segui</span>' : '<i class="bi bi-broadcast"></i>';
-    b.title = perform.lead ? "Stai guidando: tocca per finire la diretta"
+    markFollowing(!!(perform.follow && !perform.lead));
+    b.title = perform.lead ? `Stai guidando${n ? ` (ti ${n === 1 ? "segue 1 telefono" : `seguono ${n} telefoni`})` : ""}: tocca per passare il comando o finire`
         : perform.follow ? "Segui chi guida: tocca per scorrere da solo"
         : other ? "Qualcuno sta guidando questa scaletta: tocca per seguirlo" : "Guida dal vivo: gli altri vedono la canzone che scegli tu";
 }
@@ -4503,11 +4701,77 @@ window.togglePerformLive = () => {
         notify("Segui la diretta: la canzone cambia quando la cambia chi guida.", "success", { duration: 3000 });
         return updateLiveUi();
     }
-    perform.lead = !perform.lead;
-    pushLive(perform.lead);
+    if (perform.lead) return openLiveLeadSheet();
+    perform.lead = true;
+    perform.handoffAt = 0;
+    pushLive(true);
     if (perform.lead) notify("Sei in diretta: chi apre il link «dal vivo» della scaletta vede la canzone che scegli tu.", "success",
         { duration: 7000, actions: [{ label: "Mostra il QR", onClick: () => window.openShareSetlist(true) }] });
-    else notify("Diretta finita", "info", { duration: 2000 });
+    updateLiveUi();
+};
+
+// --- DIRETTA: CHI SEGUE E PASSAGGIO DEL COMANDO -------------------------------------------------------------
+// Chi segue si segna nella scaletta (liveSeen.<telefono> = ora) quando comincia a seguire e si toglie quando
+// smette: due scritture a persona, niente segnale continuo (costerebbe letture a tutti).
+const HANDOFF_MS = 2 * 60 * 1000;     // il comando offerto resta disponibile 2 minuti
+const seenKey = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
+function markFollowing(on) {
+    if (!perform || !perform.setlistId || !!perform.seen === on) return;
+    perform.seen = on;
+    updateDoc(doc(db, "setlists", perform.setlistId), { [`liveSeen.${seenKey(deviceId)}`]: on ? Date.now() : deleteField() }).catch(() => {});
+}
+function followersCount() {
+    if (!perform || !perform.live) return 0;
+    const since = perform.live.since || 0, me = seenKey(deviceId);
+    return Object.entries(perform.seenMap || {}).filter(([k, t]) => k !== me && typeof t === "number" && t >= since).length;
+}
+// pagina chiusa / riaperta: chi segue si toglie e si rimette
+window.addEventListener("pagehide", () => markFollowing(false));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && perform && perform.follow && !perform.lead) markFollowing(true); });
+
+function openLiveLeadSheet() {
+    const draw = () => {
+        const n = followersCount(), offered = perform && perform.handoffAt && Date.now() - perform.handoffAt < HANDOFF_MS;
+        return `<div class="live-lead-count"><i class="bi bi-people-fill"></i> ${n === 0 ? "Per ora non ti segue nessuno" : n === 1 ? "Ti segue <b>1</b> telefono" : `Ti seguono <b>${n}</b> telefoni`}</div>
+            ${offered ? `<p class="small mb-2">Hai offerto il comando: il primo che tocca <b>Prendi il comando</b> guida la diretta, tu lo segui.</p>
+                <button type="button" class="app-btn app-btn-ghost w-100 mb-2" data-act="keep"><i class="bi bi-x-lg me-1"></i>Annulla: tengo io il comando</button>`
+            : `<button type="button" class="app-btn app-btn-primary w-100 mb-2" data-act="handoff" ${n ? "" : "disabled"}><i class="bi bi-arrow-left-right me-1"></i>Passa il comando a chi ti segue</button>`}
+            <button type="button" class="app-btn app-btn-ghost w-100" data-act="end"><i class="bi bi-stop-circle me-1"></i>Finisci la diretta</button>`;
+    };
+    const sheet = openSheet({ title: "Diretta", html: `<div class="live-lead">${draw()}</div>` });
+    const box = sheet.body.querySelector(".live-lead");
+    const timer = setInterval(() => { if (!perform || !perform.lead) { clearInterval(timer); return sheet.close(); } box.innerHTML = draw(); }, 1500);
+    sheet.body.addEventListener("click", (ev) => {
+        const a = ev.target.closest("[data-act]");
+        if (!a || !perform) return;
+        if (a.dataset.act === "end") {
+            clearInterval(timer); sheet.close();
+            perform.lead = false; perform.handoffAt = 0;
+            pushLive(false);
+            notify("Diretta finita", "info", { duration: 2000 });
+            return updateLiveUi();
+        }
+        if (a.dataset.act === "handoff") {
+            perform.handoffAt = Date.now();
+            pushLive(true);
+            notify("Comando offerto: aspetto che qualcuno lo prenda.", "info", { duration: 3000 });
+        }
+        if (a.dataset.act === "keep") { perform.handoffAt = 0; pushLive(true); }
+        box.innerHTML = draw();
+    });
+}
+
+window.takeLiveLead = () => {
+    if (!perform || !perform.setlistId) return;
+    const l = perform.live;
+    if (perform.lead) return;
+    if (!liveActive(l) || !l.handoff || Date.now() - l.handoff >= HANDOFF_MS) return notify("Il comando non è più disponibile.", "warning");
+    perform.follow = false;
+    perform.lead = true;
+    perform.handoffAt = 0;
+    markFollowing(false);
+    pushLive(true);
+    notify("Ora guidi tu la diretta: gli altri vedono la canzone che scegli tu.", "success", { duration: 4000 });
     updateLiveUi();
 };
 
@@ -5396,7 +5660,7 @@ function describeItems(items) {
 function logChanges(group, ops) {
     const items = [];
     ops.forEach(o => {
-        if (o.col === "setlists" && o.op === "update" && Object.keys(o.data || {}).every(k => k === "live")) return;   // diretta: non è una modifica
+        if (o.col === "setlists" && o.op === "update" && Object.keys(o.data || {}).every(k => k === "live" || k.startsWith("liveSeen"))) return;   // diretta: non è una modifica
         if (o.col === "proposals" && o.op === "create") return;                                                     // proposte degli ospiti: hanno la loro pagina
         const op = o.op === "set" ? (o.before ? "replace" : "create") : o.op;
         const after = o.data ? resolvedData(o.col, o.id, o.data) : null;

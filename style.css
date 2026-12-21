@@ -1293,3 +1293,86 @@ input::placeholder, textarea::placeholder { color: #7d889f !important; }
     position: absolute; top: 18px; left: 16px; right: 16px; text-align: center;
     font-family: system-ui, sans-serif; font-size: .8rem; line-height: 1.4; color: #7d889f; white-space: normal;
 }
+
+/* Diretta: pannello di chi guida */
+.live-lead-count { font-size: 1.15rem; text-align: center; margin: 4px 0 14px; color: #e9ecef; }
+.live-lead-count .bi { color: #6ea8fe !important; margin-right: 4px; }
+.live-btn .bi-people-fill { font-size: .85em; }
+
+/* Suggerimenti degli accordi mentre scrivi [ (chord-suggest.js) */
+.chord-suggest {
+    position: absolute; z-index: 2200; display: flex; gap: 6px; padding: 6px;
+    max-width: calc(100vw - 16px); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none;
+    background: linear-gradient(180deg, #1b2437 0%, #121829 100%); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+.chord-suggest::-webkit-scrollbar { display: none; }
+.chord-suggest[hidden] { display: none !important; }
+.chord-suggest-chip {
+    flex: none; border: 1px solid rgba(255, 133, 192, 0.35); background: rgba(255, 133, 192, 0.10); color: #ff85c0;
+    font-family: monospace; font-weight: 700; font-size: .95rem; line-height: 1; padding: 8px 11px; border-radius: 999px;
+}
+.chord-suggest-chip.active { background: rgba(255, 133, 192, 0.24); border-color: #ff85c0; color: #fff; }
+.chord-suggest-chip:hover { background: rgba(255, 133, 192, 0.2); }
+
+/* Trascinare un accordo nell'anteprima accanto al testo (editor-sync.js) */
+[data-src-linked] .chord-span[data-o] { cursor: grab; touch-action: none; }
+body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+.chord-span.src-drag-source { opacity: .3; }
+.src-drag-ghost {
+    position: absolute; z-index: 2300; pointer-events: none; padding: 2px 7px; border-radius: 8px;
+    font-family: monospace; font-weight: 700; color: #ff85c0; background: rgba(23, 32, 54, 0.94);
+    border: 1px solid #ff85c0; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.src-drop-mark { position: absolute; z-index: 2250; width: 2px; border-radius: 2px; pointer-events: none; background: #ff85c0; box-shadow: 0 0 8px rgba(255, 133, 192, 0.8); }
+.src-drop-mark[hidden] { display: none; }
+.chord-span.src-moved { animation: srcMoved 1s ease; }
+@keyframes srcMoved { 0%, 50% { color: #fff; text-shadow: 0 0 10px #ff85c0, 0 0 4px #ff85c0; } 100% { text-shadow: none; } }
+
+/* --- STILE UNICO DELL'APP: PAGINE ---------------------------------------------------------------------------
+   Schede, elenchi, barre e bottoni delle pagine con lo stesso blu notte delle finestre. Solo aspetto. */
+:root {
+    --app-card: rgba(21, 29, 49, 0.80);
+    --app-card-solid: rgba(18, 25, 42, 0.95);
+    --app-card-hover: rgba(33, 44, 70, 0.95);
+}
+.card, .list-group-item, .category-card {
+    background-color: var(--app-card) !important;
+    border: 1px solid var(--app-line) !important;
+}
+.card, .category-card { border-radius: 16px !important; }
+@media (max-width: 768px) {
+    .list-group-item, #categoriesContainer .card { background-color: var(--app-card-solid) !important; }
+}
+.list-group-item:hover, .category-card:hover { background-color: var(--app-card-hover) !important; border-color: rgba(110, 168, 254, 0.28) !important; }
+.list-group-item.rounded, .list-group-item.rounded-3 { border-radius: 12px !important; }
+.card.bg-dark, .card-header.bg-dark, .col-lg-6.bg-dark { background-color: var(--app-card-solid) !important; }
+.card-header, .card.border-secondary { border-color: var(--app-line) !important; }
+.card-header { border-top-left-radius: 15px !important; border-top-right-radius: 15px !important; }
+
+/* barra dei comandi della canzone (grassetto, carattere, tono...) */
+#view-editor .bg-light {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid var(--app-line) !important; border-radius: 12px !important;
+}
+#view-editor .vr { opacity: .18; }
+
+/* bottoni delle pagine: angoli arrotondati; quelli grigi/neutri leggeri, blu al passaggio */
+.btn { border-radius: 10px; }
+.btn-sm { border-radius: 8px; }
+.btn-outline-secondary, .btn-outline-light, .btn-secondary, .btn-dark, .btn-outline-dark {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #dbe2ee !important;
+}
+.btn-outline-secondary:hover, .btn-outline-light:hover, .btn-secondary:hover, .btn-dark:hover, .btn-outline-dark:hover,
+.btn-outline-secondary:focus-visible, .btn-outline-light:focus-visible, .btn-secondary:focus-visible, .btn-dark:focus-visible, .btn-outline-dark:focus-visible,
+.btn-outline-secondary.active, .btn-outline-light.active, .btn-dark.active, .btn-dark.show {
+    background-color: rgba(110, 168, 254, 0.14) !important;
+    border-color: rgba(110, 168, 254, 0.45) !important;
+    color: #fff !important;
+}
+.btn-outline-secondary .bi, .btn-outline-light .bi, .btn-secondary .bi, .btn-dark .bi, .btn-outline-dark .bi { color: inherit !important; }
+.btn-primary { box-shadow: 0 0 12px rgba(13, 110, 253, 0.28); }
+.btn-outline-primary { border-color: rgba(110, 168, 254, 0.6) !important; color: #8bb9fe !important; }
+.btn-outline-primary:hover { background-color: rgba(13, 110, 253, 0.85) !important; color: #fff !important; }
