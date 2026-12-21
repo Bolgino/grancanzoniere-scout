@@ -159,43 +159,45 @@ export function chordDisplay(content, transpose = 0) {
 //   { kind: "chord", raw, display, cls }         accordo (larghezza zero, sta sopra il testo)
 //   { kind: "note", text }                        annotazione [Rit.] [x2] [Chorus]: si scrive in linea, non sopra
 //   { kind: "pad", text }                         spazi aggiunti perché due accordi non si sovrappongano
+// Ogni pezzo (tranne "pad") ha anche src / end: dove sta nella riga scritta (per passare dall'anteprima al testo).
 // Gli accordi stanno sopra il testo con larghezza zero: se due sono troppo vicini ([Do][Sol], [Do] [Sol])
 // si scriverebbero uno sopra l'altro. Prima di un accordo troppo vicino al precedente aggiungo gli spazi
 // che mancano (nome dell'accordo precedente + 1).
 export function layoutLine(line, transpose = 0) {
     const out = [];
     const re = /\[([^\[\]]*)\]/g;
-    let last = 0, m, vis = 0, chordEnd = 0;
-    const pushText = (t) => {
+    let last = 0, m, vis = 0, chordEnd = 0, src = 0, end = 0;
+    const pushText = (t, at) => {
         if (!t) return;
-        out.push({ kind: "text", text: t });
+        out.push({ kind: "text", text: t, src: at, end: at + t.length });
         vis += t.replace(/\*\*|__/g, "").length;
     };
     const pushChord = (raw, display, cls) => {
         if (vis < chordEnd) { const pad = " ".repeat(chordEnd - vis); out.push({ kind: "pad", text: pad }); vis = chordEnd; }
-        out.push({ kind: "chord", raw, display, cls });
+        out.push({ kind: "chord", raw, display, cls, src, end });
         chordEnd = vis + display.length + 1;
     };
     while ((m = re.exec(line)) !== null) {
-        pushText(line.slice(last, m.index));
+        pushText(line.slice(last, m.index), last);
         last = m.index + m[0].length;
+        src = m.index; end = last;
         const inner = m[1];
         const cls = classifyBracket(inner);
         if (cls.kind === "empty") continue;
         if (cls.kind === "note") {
             const t = inner.trim();
-            out.push({ kind: "note", text: t });
+            out.push({ kind: "note", text: t, src, end });
             vis += t.length;
         } else if (cls.kind === "multi") {
             cls.parts.forEach(p => {
                 if (parseChord(p)) pushChord(p, transposeChord(normalizeChord(p), transpose), { kind: "chord" });
-                else { out.push({ kind: "note", text: p }); vis += p.length; }
+                else { out.push({ kind: "note", text: p, src, end }); vis += p.length; }
             });
         } else {
             pushChord(inner, chordDisplay(inner, transpose), cls);
         }
     }
-    pushText(line.slice(last));
+    pushText(line.slice(last), last);
     return out;
 }
 

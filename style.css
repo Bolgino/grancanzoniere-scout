@@ -1275,3 +1275,21 @@ input::placeholder, textarea::placeholder { color: #7d889f !important; }
 .input-group > :last-child { border-top-right-radius: 12px !important; border-bottom-right-radius: 12px !important; }
 .input-group:focus-within { border-radius: 12px; box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.28) !important; }
 .input-group:focus-within > .input-group-text, .input-group:focus-within > .form-control, .input-group:focus-within > .btn { border-color: var(--app-accent) !important; }
+
+/* --- TESTO E ANTEPRIMA AFFIANCATI (editor-sync.js) ---------------------------------------------------------
+   Righe allineate tra il testo con le [ ] e l'anteprima; la fascia segna la riga su cui stai scrivendo. */
+.src-band {
+    position: absolute; z-index: 3; pointer-events: none; border-radius: 6px;
+    background: rgba(110, 168, 254, 0.09); box-shadow: inset 3px 0 0 rgba(110, 168, 254, 0.75);
+    transition: top .12s ease, height .12s ease;
+}
+.src-band.flash { animation: srcFlash .9s ease; }
+@keyframes srcFlash { from { background: rgba(110, 168, 254, 0.32); } to { background: rgba(110, 168, 254, 0.09); } }
+[data-src-linked] { touch-action: manipulation; }
+[data-src-linked] > [data-line].src-current { background: rgba(110, 168, 254, 0.10); border-radius: 6px; box-shadow: inset 3px 0 0 rgba(110, 168, 254, 0.75); }
+[data-src-offset] { position: relative; }
+[data-src-offset]::before {
+    content: "\2193  L'anteprima parte all'altezza del testo, riga per riga  \2193";
+    position: absolute; top: 18px; left: 16px; right: 16px; text-align: center;
+    font-family: system-ui, sans-serif; font-size: .8rem; line-height: 1.4; color: #7d889f; white-space: normal;
+}
