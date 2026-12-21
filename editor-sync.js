@@ -5,7 +5,9 @@
 //    quando una riga va a capo (la casella del testo prende lo stesso interlinea dell'anteprima);
 //  - una fascia leggera segna la riga su cui stai scrivendo, sia nel testo sia nell'anteprima;
 //  - doppio tocco (o doppio clic) su un punto dell'anteprima: il cursore va nel testo esattamente lì; su un
-//    accordo seleziona l'accordo tra le [ ], pronto da riscrivere.
+//    accordo seleziona l'accordo tra le [ ], pronto da riscrivere;
+//  - trascinando un accordo dell'anteprima sopra un'altra sillaba (anche su un'altra riga) l'accordo [X] si
+//    sposta nel testo.
 // Quando le due caselle sono una sotto l'altra (telefono in verticale) resta il doppio tocco e la riga segnata
 // nell'anteprima; l'allineamento non serve.
 // L'anteprima deve essere fatta con lyricsToHtml(..., withSource = true): righe con data-line, pezzi con data-o.
@@ -342,6 +344,8 @@ function revealCaret(L, li) {
 
 // doppio tocco / doppio clic (anche dove il telefono non manda "dblclick")
 document.addEventListener("click", (e) => {
+    // il clic che chiude un trascinamento non è un tocco (niente diagramma, niente doppio tocco)
+    if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const pv = e.target && e.target.closest ? e.target.closest("[data-src-linked]") : null;
     if (!pv) { lastTap = null; return; }
     const L = links.find(x => x.pv === pv);
@@ -359,6 +363,137 @@ document.addEventListener("click", (e) => {
 }, true);
 
 window.addEventListener("resize", () => links.forEach(L => L.schedule()));
+
+// --- TRASCINARE UN ACCORDO NELL'ANTEPRIMA --------------------------------------------------------------------
+let drag = null, suppressClickUntil = 0;
+
+// Dove cadrebbe l'accordo: { li, at } (posizione nella riga scritta) per il punto x, y dell'anteprima
+function dropTarget(L, x, y) {
+    const lineEl = lineAt(L.pv, y, null);
+    if (!lineEl) return null;
+    const r = lineEl.getBoundingClientRect();
+    if (y < r.top - 40 || y > r.bottom + 40) return null;
+    const li = +lineEl.dataset.line;
+    const src = L.ta.value.split("\n")[li] ?? "";
+    const yy = Math.min(Math.max(y, r.top + 2), r.bottom - 2);
+    const el = document.elementFromPoint(x, yy);
+    const piece = el && el.closest && el.closest("[data-o][data-e]");
+    if (piece && lineEl.contains(piece) && piece !== drag.el) return { li, at: +piece.dataset.o, lineEl, x, y: yy };
+    const { start } = sourceRange(lineEl, src, el, x, yy);
+    return { li, at: Math.min(start, src.length), lineEl, x, y: yy };
+}
+
+function indicatorAt(t) {
+    if (!drag.mark) { drag.mark = document.createElement("div"); drag.mark.className = "src-drop-mark"; document.body.appendChild(drag.mark); }
+    const cp = caretFromPoint(t.x, t.y);
+    let rect = null;
+    if (cp && t.lineEl.contains(cp.node)) {
+        const rg = document.createRange();
+        try { rg.setStart(cp.node, cp.offset); rg.collapse(true); const rs = rg.getClientRects(); rect = rs[0] || rg.getBoundingClientRect(); } catch (e) { rect = null; }
+    }
+    if (!rect || !rect.height) { const lr = t.lineEl.getBoundingClientRect(); rect = { left: t.x, top: lr.top + lr.height * 0.25, height: lr.height * 0.7 }; }
+    const fs = px(getComputedStyle(drag.L.pv).fontSize) || 16;
+    drag.mark.style.left = (rect.left + window.scrollX - 1) + "px";
+    drag.mark.style.top = (rect.top + window.scrollY - fs * 1.2) + "px";
+    drag.mark.style.height = (rect.height + fs * 1.2) + "px";
+    drag.mark.hidden = false;
+}
+
+function endDrag(apply, x, y) {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    document.body.classList.remove("src-dragging");
+    if (d.ghost) d.ghost.remove();
+    if (d.mark) d.mark.remove();
+    if (d.el) d.el.classList.remove("src-drag-source");
+    if (!d.started) return;
+    suppressClickUntil = Date.now() + 400;
+    if (!apply) return;
+    drag = d;   // dropTarget lo usa
+    const t = dropTarget(d.L, x - d.grabDx, y);
+    drag = null;
+    if (t) moveChord(d.L, d.li, d.o, d.e, t.li, t.at, d.touch);
+}
+
+// sposta "[X]" dalla riga li (o..e) alla riga toLi, posizione at: una sola modifica (un solo "annulla")
+function moveChord(L, li, o, e, toLi, at, touch) {
+    const { ta } = L;
+    const lines = ta.value.split("\n");
+    if (li >= lines.length || toLi >= lines.length) return;
+    const token = lines[li].slice(o, e);
+    if (!/^\[[^\]\n]*\]$/.test(token)) return;
+    if (toLi === li && at >= o && at <= e) return;          // stesso posto
+    const startOf = (k) => lines.slice(0, k).reduce((a, l) => a + l.length + 1, 0);
+    const from = startOf(li) + o, to = startOf(toLi) + at;
+    const v = ta.value;
+    const without = v.slice(0, from) + v.slice(from + token.length);
+    const ins = to > from ? to - token.length : to;
+    const next = without.slice(0, ins) + token + without.slice(ins);
+    // tratto che cambia davvero
+    let a = 0; while (a < v.length && v[a] === next[a]) a++;
+    let b = 0; while (b < v.length - a && v[v.length - 1 - b] === next[next.length - 1 - b]) b++;
+    const repl = next.slice(a, next.length - b);
+    let ok = false;
+    if (!touch) {   // sul computer: così Ctrl+Z annulla lo spostamento
+        try { ta.focus({ preventScroll: true }); ta.setSelectionRange(a, v.length - b); ok = document.execCommand("insertText", false, repl); } catch (err) { ok = false; }
+        if (ok && ta.value !== next) ok = false;
+    }
+    if (!ok) {
+        ta.value = next;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (!touch) { try { ta.setSelectionRange(ins + token.length, ins + token.length); } catch (err) { /* niente */ } }
+    // l'accordo spostato lampeggia
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        const nl = L.pv.querySelector(`:scope > [data-line="${toLi}"]`);
+        const atLine = ins - (next.lastIndexOf("\n", ins - 1) + 1);
+        const el = nl && [...nl.querySelectorAll(".chord-span[data-o]")].find(c => +c.dataset.o === atLine);
+        if (el) { el.classList.add("src-moved"); setTimeout(() => el.classList.remove("src-moved"), 900); }
+        markCurrent(L);
+    }));
+}
+
+document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || drag) return;
+    const el = e.target && e.target.closest ? e.target.closest(".chord-span[data-o][data-e]") : null;
+    const pv = el && el.closest("[data-src-linked]");
+    const L = pv && links.find(x => x.pv === pv);
+    if (!L || !visible(L.ta)) return;
+    const lineEl = el.closest("[data-line]");
+    if (!lineEl) return;
+    const r = el.getBoundingClientRect();
+    drag = { L, el, li: +lineEl.dataset.line, o: +el.dataset.o, e: +el.dataset.e, x0: e.clientX, y0: e.clientY,
+        grabDx: e.clientX - r.left, started: false, touch: e.pointerType !== "mouse", id: e.pointerId };
+}, true);
+
+document.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.started) {
+        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 7) return;
+        drag.started = true;
+        if (window.cancelPendingChordSheet) window.cancelPendingChordSheet();
+        document.body.classList.add("src-dragging");
+        drag.el.classList.add("src-drag-source");
+        drag.ghost = document.createElement("div");
+        drag.ghost.className = "src-drag-ghost";
+        drag.ghost.textContent = drag.el.textContent;
+        document.body.appendChild(drag.ghost);
+        const sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges();
+    }
+    e.preventDefault();
+    drag.ghost.style.left = (e.clientX - drag.grabDx + window.scrollX) + "px";
+    drag.ghost.style.top = (e.clientY + window.scrollY - 28) + "px";
+    const t = dropTarget(drag.L, e.clientX - drag.grabDx, e.clientY);
+    if (t) indicatorAt(t); else if (drag.mark) drag.mark.hidden = true;
+    // vicino ai bordi dello schermo la pagina scorre
+    const vh = window.innerHeight;
+    if (e.clientY < 70) window.scrollBy(0, -12); else if (e.clientY > vh - 70) window.scrollBy(0, 12);
+}, { capture: true, passive: false });
+
+document.addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.id) endDrag(true, e.clientX, e.clientY); }, true);
+document.addEventListener("pointercancel", (e) => { if (drag && e.pointerId === drag.id) endDrag(false); }, true);
+window.addEventListener("keydown", (e) => { if (drag && drag.started && e.key === "Escape") { e.preventDefault(); endDrag(false); } }, true);
 
 function start() {
     PAIRS.forEach(([t, p]) => {

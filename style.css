@@ -1314,3 +1314,17 @@ input::placeholder, textarea::placeholder { color: #7d889f !important; }
 }
 .chord-suggest-chip.active { background: rgba(255, 133, 192, 0.24); border-color: #ff85c0; color: #fff; }
 .chord-suggest-chip:hover { background: rgba(255, 133, 192, 0.2); }
+
+/* Trascinare un accordo nell'anteprima accanto al testo (editor-sync.js) */
+[data-src-linked] .chord-span[data-o] { cursor: grab; touch-action: none; }
+body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+.chord-span.src-drag-source { opacity: .3; }
+.src-drag-ghost {
+    position: absolute; z-index: 2300; pointer-events: none; padding: 2px 7px; border-radius: 8px;
+    font-family: monospace; font-weight: 700; color: #ff85c0; background: rgba(23, 32, 54, 0.94);
+    border: 1px solid #ff85c0; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.src-drop-mark { position: absolute; z-index: 2250; width: 2px; border-radius: 2px; pointer-events: none; background: #ff85c0; box-shadow: 0 0 8px rgba(255, 133, 192, 0.8); }
+.src-drop-mark[hidden] { display: none; }
+.chord-span.src-moved { animation: srcMoved 1s ease; }
+@keyframes srcMoved { 0%, 50% { color: #fff; text-shadow: 0 0 10px #ff85c0, 0 0 4px #ff85c0; } 100% { text-shadow: none; } }
