@@ -1293,3 +1293,8 @@ input::placeholder, textarea::placeholder { color: #7d889f !important; }
     position: absolute; top: 18px; left: 16px; right: 16px; text-align: center;
     font-family: system-ui, sans-serif; font-size: .8rem; line-height: 1.4; color: #7d889f; white-space: normal;
 }
+
+/* Diretta: pannello di chi guida */
+.live-lead-count { font-size: 1.15rem; text-align: center; margin: 4px 0 14px; color: #e9ecef; }
+.live-lead-count .bi { color: #6ea8fe !important; margin-right: 4px; }
+.live-btn .bi-people-fill { font-size: .85em; }

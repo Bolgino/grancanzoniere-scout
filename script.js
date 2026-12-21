@@ -4498,6 +4498,7 @@ window.closePerform = (fromPop = false) => {
     clearTimeout(playTimer);
     if (autoScrollInterval) autoScrollInternal(false);
     if (perform.lead) pushLive(false);
+    markFollowing(false);
     if (perform.unsub) try { perform.unsub(); } catch (e) {}
     perform = null;
     scrollContainer = null;
@@ -4585,6 +4586,9 @@ function pushLive(on = true) {
     if (!perform || !perform.setlistId) return;
     const it = perform.list[perform.index];
     const live = { on, index: perform.index, songId: it ? it.id : null, at: Date.now(), by: deviceId };
+    // inizio della diretta: chi segue da prima non conta (resta uguale passando il comando)
+    live.since = (perform.live && perform.live.on && perform.live.since) || live.at;
+    if (on && perform.handoffAt && Date.now() - perform.handoffAt < HANDOFF_MS) live.handoff = perform.handoffAt;
     perform.live = live;
     updateDoc(doc(db, "setlists", perform.setlistId), { live }).catch(err => notify("Diretta non inviata: " + err.message, "warning"));
 }
@@ -4639,7 +4643,23 @@ function watchLive() {
                 }
             }
             const l = data.live || null;
+            perform.seenMap = data.liveSeen || {};
+            // un altro telefono ha preso il comando di questa diretta (stesso inizio): chi guidava ora lo segue
+            if (perform.lead && liveActive(l) && l.by !== deviceId && perform.live && l.since === perform.live.since) {
+                perform.lead = false;
+                perform.follow = true;
+                perform.handoffAt = 0;
+                perform.lastLiveAt = null;
+                closeAllSheets();
+                notify("Ora guida un altro telefono: lo segui tu.", "info", { duration: 4000 });
+            }
             if (!perform.lead) perform.live = l;
+            // chi guida offre il comando: chi segue può prenderlo
+            if (!perform.lead && liveActive(l) && l.by !== deviceId && l.handoff && Date.now() - l.handoff < HANDOFF_MS && l.handoff !== perform.seenHandoff) {
+                perform.seenHandoff = l.handoff;
+                notify("Chi guida passa il comando della diretta.", "info",
+                    { duration: 15000, actions: [{ label: "Prendi il comando", onClick: () => window.takeLiveLead() }] });
+            }
             if (perform.follow && liveActive(l) && l.by !== deviceId && l.at !== perform.lastLiveAt) {
                 perform.lastLiveAt = l.at;
                 jumpToLive(l);
@@ -4656,10 +4676,12 @@ function updateLiveUi() {
     if (!perform) return;
     const other = !perform.lead && liveActive(perform.live) && perform.live.by !== deviceId;
     b.className = "perform-btn live-btn" + (perform.lead ? " leading" : perform.follow ? " following" : other ? " available" : "");
-    b.innerHTML = perform.lead ? '<i class="bi bi-broadcast"></i><span>In diretta</span>'
+    const n = perform.lead ? followersCount() : 0;
+    b.innerHTML = perform.lead ? `<i class="bi bi-broadcast"></i><span>In diretta${n ? ` · <i class="bi bi-people-fill"></i> ${n}` : ""}</span>`
         : perform.follow ? `<i class="bi bi-people-fill"></i><span>${other ? "Segui" : "In attesa"}</span>`
         : other ? '<i class="bi bi-broadcast"></i><span>Segui</span>' : '<i class="bi bi-broadcast"></i>';
-    b.title = perform.lead ? "Stai guidando: tocca per finire la diretta"
+    markFollowing(!!(perform.follow && !perform.lead));
+    b.title = perform.lead ? `Stai guidando${n ? ` (ti ${n === 1 ? "segue 1 telefono" : `seguono ${n} telefoni`})` : ""}: tocca per passare il comando o finire`
         : perform.follow ? "Segui chi guida: tocca per scorrere da solo"
         : other ? "Qualcuno sta guidando questa scaletta: tocca per seguirlo" : "Guida dal vivo: gli altri vedono la canzone che scegli tu";
 }
@@ -4678,11 +4700,77 @@ window.togglePerformLive = () => {
         notify("Segui la diretta: la canzone cambia quando la cambia chi guida.", "success", { duration: 3000 });
         return updateLiveUi();
     }
-    perform.lead = !perform.lead;
-    pushLive(perform.lead);
+    if (perform.lead) return openLiveLeadSheet();
+    perform.lead = true;
+    perform.handoffAt = 0;
+    pushLive(true);
     if (perform.lead) notify("Sei in diretta: chi apre il link «dal vivo» della scaletta vede la canzone che scegli tu.", "success",
         { duration: 7000, actions: [{ label: "Mostra il QR", onClick: () => window.openShareSetlist(true) }] });
-    else notify("Diretta finita", "info", { duration: 2000 });
+    updateLiveUi();
+};
+
+// --- DIRETTA: CHI SEGUE E PASSAGGIO DEL COMANDO -------------------------------------------------------------
+// Chi segue si segna nella scaletta (liveSeen.<telefono> = ora) quando comincia a seguire e si toglie quando
+// smette: due scritture a persona, niente segnale continuo (costerebbe letture a tutti).
+const HANDOFF_MS = 2 * 60 * 1000;     // il comando offerto resta disponibile 2 minuti
+const seenKey = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
+function markFollowing(on) {
+    if (!perform || !perform.setlistId || !!perform.seen === on) return;
+    perform.seen = on;
+    updateDoc(doc(db, "setlists", perform.setlistId), { [`liveSeen.${seenKey(deviceId)}`]: on ? Date.now() : deleteField() }).catch(() => {});
+}
+function followersCount() {
+    if (!perform || !perform.live) return 0;
+    const since = perform.live.since || 0, me = seenKey(deviceId);
+    return Object.entries(perform.seenMap || {}).filter(([k, t]) => k !== me && typeof t === "number" && t >= since).length;
+}
+// pagina chiusa / riaperta: chi segue si toglie e si rimette
+window.addEventListener("pagehide", () => markFollowing(false));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && perform && perform.follow && !perform.lead) markFollowing(true); });
+
+function openLiveLeadSheet() {
+    const draw = () => {
+        const n = followersCount(), offered = perform && perform.handoffAt && Date.now() - perform.handoffAt < HANDOFF_MS;
+        return `<div class="live-lead-count"><i class="bi bi-people-fill"></i> ${n === 0 ? "Per ora non ti segue nessuno" : n === 1 ? "Ti segue <b>1</b> telefono" : `Ti seguono <b>${n}</b> telefoni`}</div>
+            ${offered ? `<p class="small mb-2">Hai offerto il comando: il primo che tocca <b>Prendi il comando</b> guida la diretta, tu lo segui.</p>
+                <button type="button" class="app-btn app-btn-ghost w-100 mb-2" data-act="keep"><i class="bi bi-x-lg me-1"></i>Annulla: tengo io il comando</button>`
+            : `<button type="button" class="app-btn app-btn-primary w-100 mb-2" data-act="handoff" ${n ? "" : "disabled"}><i class="bi bi-arrow-left-right me-1"></i>Passa il comando a chi ti segue</button>`}
+            <button type="button" class="app-btn app-btn-ghost w-100" data-act="end"><i class="bi bi-stop-circle me-1"></i>Finisci la diretta</button>`;
+    };
+    const sheet = openSheet({ title: "Diretta", html: `<div class="live-lead">${draw()}</div>` });
+    const box = sheet.body.querySelector(".live-lead");
+    const timer = setInterval(() => { if (!perform || !perform.lead) { clearInterval(timer); return sheet.close(); } box.innerHTML = draw(); }, 1500);
+    sheet.body.addEventListener("click", (ev) => {
+        const a = ev.target.closest("[data-act]");
+        if (!a || !perform) return;
+        if (a.dataset.act === "end") {
+            clearInterval(timer); sheet.close();
+            perform.lead = false; perform.handoffAt = 0;
+            pushLive(false);
+            notify("Diretta finita", "info", { duration: 2000 });
+            return updateLiveUi();
+        }
+        if (a.dataset.act === "handoff") {
+            perform.handoffAt = Date.now();
+            pushLive(true);
+            notify("Comando offerto: aspetto che qualcuno lo prenda.", "info", { duration: 3000 });
+        }
+        if (a.dataset.act === "keep") { perform.handoffAt = 0; pushLive(true); }
+        box.innerHTML = draw();
+    });
+}
+
+window.takeLiveLead = () => {
+    if (!perform || !perform.setlistId) return;
+    const l = perform.live;
+    if (perform.lead) return;
+    if (!liveActive(l) || !l.handoff || Date.now() - l.handoff >= HANDOFF_MS) return notify("Il comando non è più disponibile.", "warning");
+    perform.follow = false;
+    perform.lead = true;
+    perform.handoffAt = 0;
+    markFollowing(false);
+    pushLive(true);
+    notify("Ora guidi tu la diretta: gli altri vedono la canzone che scegli tu.", "success", { duration: 4000 });
     updateLiveUi();
 };
 
@@ -5571,7 +5659,7 @@ function describeItems(items) {
 function logChanges(group, ops) {
     const items = [];
     ops.forEach(o => {
-        if (o.col === "setlists" && o.op === "update" && Object.keys(o.data || {}).every(k => k === "live")) return;   // diretta: non è una modifica
+        if (o.col === "setlists" && o.op === "update" && Object.keys(o.data || {}).every(k => k === "live" || k.startsWith("liveSeen"))) return;   // diretta: non è una modifica
         if (o.col === "proposals" && o.op === "create") return;                                                     // proposte degli ospiti: hanno la loro pagina
         const op = o.op === "set" ? (o.before ? "replace" : "create") : o.op;
         const after = o.data ? resolvedData(o.col, o.id, o.data) : null;
