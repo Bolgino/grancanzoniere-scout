@@ -5,6 +5,7 @@ import { extractChords, normalizeChord, transposeChord } from "./music-utils.js"
 import { scanSongs, fixLyrics, describeChanges, isAutoFixable, ISSUES, suspiciousChords, analyzeKey, tidyChord, layoutLine, chordDisplay, lineWithoutChords, classifyBracket, isSameSong, parseChordLine, parseBracketChordLine } from "./song-doctor.js";
 import { notify, appConfirm, appPrompt, openSheet, closeAllSheets } from "./ui.js";
 import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
+import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";
@@ -36,16 +37,19 @@ window.jsArg = jsArg;
 // Unico renderer del testo con accordi (editor, proposta, revisione): costruisce la stringa e la scrive una volta sola.
 //   suspects: { likely, unusual } accordi fuori tonalità da sottolineare (solo admin)
 //   marks:    true = evidenzia anche refusi e accordi non riconosciuti (solo admin)
+//   withSource: true = ogni riga e ogni pezzo sanno dove stanno nel testo scritto (anteprima accanto al testo
+//               da modificare: righe allineate e doppio tocco che porta al punto giusto, vedi editor-sync.js)
 // Le annotazioni ([Rit.] [x2] [Chorus]) si scrivono in linea e restano visibili anche nascondendo gli accordi;
 // due accordi troppo vicini ([Do][Sol]) vengono distanziati invece di sovrapporsi.
-function lyricsToHtml(txt, transpose = 0, chordStyle = "", suspects = null, marks = false) {
+function lyricsToHtml(txt, transpose = 0, chordStyle = "", suspects = null, marks = false, withSource = false) {
     const likely = suspects && suspects.likely ? suspects.likely : (suspects instanceof Set ? suspects : null);
     const unusual = suspects && suspects.unusual ? suspects.unusual : null;
-    return (txt || "").split("\n").map(l => {
+    const at = (seg) => withSource ? ` data-o="${seg.src}" data-e="${seg.end}"` : "";
+    return (txt || "").split("\n").map((l, li) => {
         let line = layoutLine(l, transpose).map(seg => {
-            if (seg.kind === "text") return escapeHtml(seg.text);
+            if (seg.kind === "text") return (withSource ? `<span class="src-at" data-o="${seg.src}" hidden></span>` : "") + escapeHtml(seg.text);
             if (seg.kind === "pad") return `<span class="chord-pad">${seg.text}</span>`;
-            if (seg.kind === "note") return `<span class="chord-note">${escapeHtml(seg.text)}</span>`;
+            if (seg.kind === "note") return `<span class="chord-note"${at(seg)}>${escapeHtml(seg.text)}</span>`;
             let cls = "", attr = chordStyle;
             const name = tidyChord(seg.raw);
             const why = suspects && suspects.why ? suspects.why.get(name) : null;
@@ -54,11 +58,11 @@ function lyricsToHtml(txt, transpose = 0, chordStyle = "", suspects = null, mark
             else if (unusual && unusual.has(name)) { cls = " chord-unusual"; attr = ` title="${escapeHtml(why || "Accordo insolito per questa tonalità")}"` + data; }
             else if (marks && seg.cls.kind === "typo") { cls = " chord-typo"; attr = ` title="Scritto: ${escapeHtml(seg.raw.trim())} (la bacchetta lo corregge)"` + ` data-chord="${escapeHtml(seg.raw.trim())}" data-fix="${escapeHtml(seg.cls.suggestion)}"`; }
             else if (marks && seg.cls.kind === "unknown") { cls = " chord-unknown"; attr = ' title="Accordo non riconosciuto"' + ` data-chord="${escapeHtml(seg.raw.trim())}"`; }
-            return `<span class="chord-span${cls}"${attr}>${escapeHtml(seg.display)}</span>`;
+            return `<span class="chord-span${cls}"${attr}${at(seg)}>${escapeHtml(seg.display)}</span>`;
         }).join("")
             .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
             .replace(/__(.*?)__/g, '<i>$1</i>');
-        return `<div>${line || '&nbsp;'}</div>`;
+        return withSource ? `<div data-line="${li}">${line || '&nbsp;'}</div>` : `<div>${line || '&nbsp;'}</div>`;
     }).join("");
 }
 
@@ -891,15 +895,23 @@ window.renderPreview = () => {
     const song = allSongs.find(x => x.id === currentSongId);
     const capo = capoFor(currentSongId, currentTranspose);
     div.innerHTML = (capo ? capoBannerHtml(capo) : "")
-        + lyricsToHtml(txt, currentTranspose - capo, "", isAdmin ? suspiciousChords(txt, song && song.chordOk) : null, isAdmin);
+        + lyricsToHtml(txt, currentTranspose - capo, "", isAdmin ? suspiciousChords(txt, song && song.chordOk) : null, isAdmin, true);
     updateCapoUi(txt);
 };
 
 // Tocco su un accordo: diagramma per chitarra e ukulele; per l'admin anche il motivo della segnalazione
+// (accanto al testo da modificare aspetta un attimo: se è un doppio tocco si va al punto del testo, vedi editor-sync.js)
+let pendingChordSheet = null;
+window.cancelPendingChordSheet = () => { clearTimeout(pendingChordSheet); pendingChordSheet = null; };
 document.addEventListener("click", (e) => {
     const el = e.target.closest("#previewArea .chord-span, #performBody .chord-span, .snippet-chord");
     if (!el) return;
     const flagged = isAdmin && !!el.closest("#previewArea") && el.matches(".chord-suspect, .chord-unusual, .chord-typo, .chord-unknown");
+    if (el.closest("[data-src-linked]")) {
+        window.cancelPendingChordSheet();
+        pendingChordSheet = setTimeout(() => { pendingChordSheet = null; openChordSheet(el, flagged); }, 350);
+        return;
+    }
     openChordSheet(el, flagged);
 });
 
@@ -3264,7 +3276,7 @@ window.renderProposePreview = () => {
     const txt = document.getElementById("propLyrics").value;
     const div = document.getElementById("propPreviewArea");
     // Usa la stessa logica di rendering dell'editor principale
-    div.innerHTML = lyricsToHtml(txt, 0);
+    div.innerHTML = lyricsToHtml(txt, 0, "", null, false, true);
 };
 // Variabile temporanea per sapere quale ID stiamo modificando
 let currentReviewId = null;
@@ -3336,7 +3348,7 @@ window.renderReviewPreview = () => {
     const txt = document.getElementById("reviewLyrics").value;
     const div = document.getElementById("reviewPreviewArea");
     // Stessa logica dell'editor, accordi evidenziati in rosa
-    div.innerHTML = lyricsToHtml(txt, 0, ' style="color: #ff85c0; font-weight:bold;"', suspiciousChords(txt), true);
+    div.innerHTML = lyricsToHtml(txt, 0, ' style="color: #ff85c0; font-weight:bold;"', suspiciousChords(txt), true, true);
 };
 
 // 3. SALVA E APPROVA (Crea canzone e cancella proposta)
