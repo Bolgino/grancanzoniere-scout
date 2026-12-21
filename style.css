@@ -1328,3 +1328,51 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .src-drop-mark[hidden] { display: none; }
 .chord-span.src-moved { animation: srcMoved 1s ease; }
 @keyframes srcMoved { 0%, 50% { color: #fff; text-shadow: 0 0 10px #ff85c0, 0 0 4px #ff85c0; } 100% { text-shadow: none; } }
+
+/* --- STILE UNICO DELL'APP: PAGINE ---------------------------------------------------------------------------
+   Schede, elenchi, barre e bottoni delle pagine con lo stesso blu notte delle finestre. Solo aspetto. */
+:root {
+    --app-card: rgba(21, 29, 49, 0.80);
+    --app-card-solid: rgba(18, 25, 42, 0.95);
+    --app-card-hover: rgba(33, 44, 70, 0.95);
+}
+.card, .list-group-item, .category-card {
+    background-color: var(--app-card) !important;
+    border: 1px solid var(--app-line) !important;
+}
+.card, .category-card { border-radius: 16px !important; }
+@media (max-width: 768px) {
+    .list-group-item, #categoriesContainer .card { background-color: var(--app-card-solid) !important; }
+}
+.list-group-item:hover, .category-card:hover { background-color: var(--app-card-hover) !important; border-color: rgba(110, 168, 254, 0.28) !important; }
+.list-group-item.rounded, .list-group-item.rounded-3 { border-radius: 12px !important; }
+.card.bg-dark, .card-header.bg-dark, .col-lg-6.bg-dark { background-color: var(--app-card-solid) !important; }
+.card-header, .card.border-secondary { border-color: var(--app-line) !important; }
+.card-header { border-top-left-radius: 15px !important; border-top-right-radius: 15px !important; }
+
+/* barra dei comandi della canzone (grassetto, carattere, tono...) */
+#view-editor .bg-light {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid var(--app-line) !important; border-radius: 12px !important;
+}
+#view-editor .vr { opacity: .18; }
+
+/* bottoni delle pagine: angoli arrotondati; quelli grigi/neutri leggeri, blu al passaggio */
+.btn { border-radius: 10px; }
+.btn-sm { border-radius: 8px; }
+.btn-outline-secondary, .btn-outline-light, .btn-secondary, .btn-dark, .btn-outline-dark {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #dbe2ee !important;
+}
+.btn-outline-secondary:hover, .btn-outline-light:hover, .btn-secondary:hover, .btn-dark:hover, .btn-outline-dark:hover,
+.btn-outline-secondary:focus-visible, .btn-outline-light:focus-visible, .btn-secondary:focus-visible, .btn-dark:focus-visible, .btn-outline-dark:focus-visible,
+.btn-outline-secondary.active, .btn-outline-light.active, .btn-dark.active, .btn-dark.show {
+    background-color: rgba(110, 168, 254, 0.14) !important;
+    border-color: rgba(110, 168, 254, 0.45) !important;
+    color: #fff !important;
+}
+.btn-outline-secondary .bi, .btn-outline-light .bi, .btn-secondary .bi, .btn-dark .bi, .btn-outline-dark .bi { color: inherit !important; }
+.btn-primary { box-shadow: 0 0 12px rgba(13, 110, 253, 0.28); }
+.btn-outline-primary { border-color: rgba(110, 168, 254, 0.6) !important; color: #8bb9fe !important; }
+.btn-outline-primary:hover { background-color: rgba(13, 110, 253, 0.85) !important; color: #fff !important; }

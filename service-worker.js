@@ -1,4 +1,4 @@
-const CACHE_NAME = "canzoniere-dynamic-v17";
+const CACHE_NAME = "canzoniere-dynamic-v18";
 
 // File dell'app (sempre aggiornati quando c'è rete)
 const APP_FILES = [
