@@ -1191,6 +1191,44 @@ function askPrintTones(rows) {
     });
 }
 
+// Altezza (mm) del testo di una canzone nel PDF completo e nella scaletta, senza stamparlo: stessi a capo
+// della stampa. Serve per "Non spezzare le canzoni".
+function pdfLyricsHeight(doc, lyrics, { showChords, trans, lineHeight, colWidth, lyricSize, chordSize }) {
+    let h = 0;
+    for (let l of (lyrics || "").split("\n")) {
+        l = l.replace(/\*\*|__/g, '');
+        const parts = l.split(/(\[.*?\])/);
+        const hasChords = parts.some(p => p.startsWith("["));
+        if (hasChords && showChords) {
+            let lineX = 0, lastChordEnd = 0;
+            parts.forEach(p => {
+                if (p.startsWith("[")) {
+                    const c = chordDisplay(p.replace(/[\[\]]/g, ''), trans);
+                    doc.setFont(undefined, 'bold'); doc.setFontSize(chordSize);
+                    if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    const w = doc.getTextWidth(c);
+                    if (lineX + w > colWidth && lineX > 0) { h += lineHeight + 4; lineX = 0; lastChordEnd = 0; }
+                    lastChordEnd = lineX + w + 1;
+                } else {
+                    doc.setFont(undefined, 'normal'); doc.setFontSize(lyricSize);
+                    p.split(/(\s+)/).forEach(word => {
+                        if (!word) return;
+                        const w = doc.getTextWidth(word);
+                        if (lineX + w > colWidth && lineX > 0) { if (word.trim() === "") return; h += lineHeight + 4; lineX = 0; lastChordEnd = 0; }
+                        lineX += w;
+                        if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    });
+                }
+            });
+            h += lineHeight + 4;
+        } else {
+            doc.setFont(undefined, 'normal'); doc.setFontSize(lyricSize);
+            h += doc.splitTextToSize(lineWithoutChords(l), colWidth).length * lineHeight;
+        }
+    }
+    return h;
+}
+
 window.generateFullPDF = async () => {
     // --- LETTURA OPZIONI UI ---
     const showChords = document.getElementById("pdfShowChords").checked;
@@ -1199,6 +1237,7 @@ window.generateFullPDF = async () => {
     const includePageNumbers = document.getElementById("pdfShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("pdfFontSize").value;
     const onePerPage = !!(document.getElementById("pdfOnePerPage") || {}).checked;
+    const keepTogether = !!(document.getElementById("pdfKeepTogether") || {}).checked;
 
     // Canzoni trasposte: prima di stampare chiedo con che accordi (di base nel tono salvato)
     const printSections = ((typeof exportSectionOrder !== 'undefined' && exportSectionOrder.length > 0) ? exportSectionOrder : allSections).filter(sec => sec.included !== false);
@@ -1364,11 +1403,25 @@ window.generateFullPDF = async () => {
             if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
             freshPage = false;
 
-            if (includeToc) {
-                tocData.push({ type: 'song', text: s.title, subtext: s.author, page: doc.internal.getCurrentPageInfo().pageNumber });
+            // Non spezzare le canzoni: se non sta nello spazio rimasto ma sta intera in una colonna, parte da quella dopo
+            if (keepTogether && !onePerPage && currentY > MARGIN_TOP + 0.5) {
+                let authW = 0;
+                if (s.author) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize); authW = doc.getTextWidth(s.year ? `${s.author} (${s.year})` : s.author); }
+                doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize);
+                let h = doc.splitTextToSize(s.title.toUpperCase(), s.author ? (COL_WIDTH - authW - 3) : COL_WIDTH).length * (lineHeight + 0.5);
+                if (tone.capo) h += lineHeight;
+                if (s.description) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize - 1); h += doc.splitTextToSize(s.description, COL_WIDTH - 4).length * 3.5 + 6; }
+                else h += 2;
+                h += 4 + pdfLyricsHeight(doc, s.lyrics, { showChords, trans: songTrans, lineHeight, colWidth: COL_WIDTH, lyricSize, chordSize });
+                if (h <= MARGIN_BOTTOM - MARGIN_TOP && currentY + h > MARGIN_BOTTOM) checkLimit(h);
             }
 
             checkLimit(25);
+
+            // nell'indice la pagina dove la canzone comincia davvero (dopo l'eventuale salto di colonna o pagina)
+            if (includeToc) {
+                tocData.push({ type: 'song', text: s.title, subtext: s.author, page: doc.internal.getCurrentPageInfo().pageNumber });
+            }
 
             // 1. Calcoliamo PRIMA quanto spazio occupa l'autore
             let authTxt = "";
@@ -2320,6 +2373,7 @@ window.confirmSetlistPDF = async () => {
     const includePageNumbers = document.getElementById("setlistShowPageNumbers").checked;
     const fontSizeMode = document.getElementById("setlistFontSize").value;
     const onePerPage = !!(document.getElementById("setlistOnePerPage") || {}).checked;
+    const keepTogether = !!(document.getElementById("setlistKeepTogether") || {}).checked;
 
     // Configurazione Font (Identica al PDF completo)
     let titleSize = 12, metaSize = 9, lyricSize = 9, chordSize = 9, lineHeight = 5;
@@ -2439,11 +2493,24 @@ window.confirmSetlistPDF = async () => {
             if (onePerPage && !freshPage) { doc.addPage(); currentCol = 1; currentX = COL_1_X; currentY = MARGIN_TOP; }
             freshPage = false;
             
+            // Non spezzare le canzoni: se non sta nello spazio rimasto ma sta intera in una colonna, parte da quella dopo
+            if (keepTogether && !onePerPage && currentY > MARGIN_TOP + 0.5) {
+                doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize);
+                let h = doc.splitTextToSize((s.title || "").toUpperCase(), COL_WIDTH).length * lineHeight;
+                if (tone.capo) h += lineHeight;
+                h += 2;
+                if (s.description) { doc.setFont("helvetica", "italic"); doc.setFontSize(metaSize - 1); h += doc.splitTextToSize(s.description, COL_WIDTH - 4).length * 3.5 + 6; }
+                else h += 2;
+                h += 4 + pdfLyricsHeight(doc, s.lyrics, { showChords, trans: sTrans, lineHeight, colWidth: COL_WIDTH, lyricSize, chordSize });
+                if (h <= MARGIN_BOTTOM - MARGIN_TOP && currentY + h > MARGIN_BOTTOM) checkLimit(h);
+            }
+
+            checkLimit(30);
+
+            // nell'indice la pagina dove la canzone comincia davvero (dopo l'eventuale salto di colonna o pagina)
             if(includeToc) {
                 tocData.push({ title: s.title, page: doc.internal.getCurrentPageInfo().pageNumber });
             }
-            
-            checkLimit(30);
 
             // Titolo
             doc.setFont("helvetica", "bold"); doc.setFontSize(titleSize); doc.setTextColor(0, 51, 102);
@@ -2850,6 +2917,9 @@ window.exportSinglePDF = async () => {
         const hasChords = parts.some(p => p.startsWith("["));
         let lineX = MARGIN;
 
+        // le righe lunghe vanno a capo dentro il foglio (prima uscivano a destra), accordi compresi
+        const RIGHT = 190;
+        const newRow = (h) => { currentY += h; if (currentY > 270) { doc.addPage(); currentY = 20; } lineX = MARGIN; };
         if (hasChords && showChords) {
             let lastChordEnd = 0; 
             parts.forEach(p => {
@@ -2857,23 +2927,30 @@ window.exportSinglePDF = async () => {
                     let c = chordDisplay(p.replace(/[\[\]]/g,''), tone.trans - tone.capo);
                     doc.setTextColor(220, 53, 69); doc.setFont(undefined, 'bold');
                     if (lineX < lastChordEnd) lineX = lastChordEnd; // [Do][Sol]: non sovrapporre i due accordi
-                    doc.text(c, lineX, currentY);
                     const chordWidth = doc.getTextWidth(c);
+                    if (lineX + chordWidth > RIGHT && lineX > MARGIN) { newRow(10); lastChordEnd = 0; }
+                    doc.text(c, lineX, currentY);
                     lastChordEnd = lineX + chordWidth + 1.5; 
                 } else {
                     doc.setTextColor(0); doc.setFont(undefined, 'normal');
-                    doc.text(p, lineX, currentY + 5);
-                    const textWidth = doc.getTextWidth(p);
-                    lineX += textWidth;
-                    if (lineX < lastChordEnd) {
-                        lineX = lastChordEnd;
-                    }
+                    p.split(/(\s+)/).forEach(word => {
+                        if (!word) return;
+                        const w = doc.getTextWidth(word);
+                        if (lineX + w > RIGHT && lineX > MARGIN) {
+                            if (word.trim() === "") return;
+                            newRow(10); lastChordEnd = 0;
+                        }
+                        doc.text(word, lineX, currentY + 5);
+                        lineX += w;
+                        if (lineX < lastChordEnd) lineX = lastChordEnd;
+                    });
                 }
             });
             currentY += 10; 
         } else {
             doc.setTextColor(0); doc.setFont(undefined, 'normal');
-            doc.text(lineWithoutChords(l), MARGIN, currentY); // prima, con gli accordi nascosti, stampava "[Do]testo"
+            const rows = doc.splitTextToSize(lineWithoutChords(l), RIGHT - MARGIN); // prima, con gli accordi nascosti, stampava "[Do]testo"
+            rows.forEach((row, k) => { if (k) newRow(7); doc.text(row, MARGIN, currentY); });
             currentY += 7;
         }
     }
