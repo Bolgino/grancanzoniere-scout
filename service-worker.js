@@ -11,6 +11,7 @@ const APP_FILES = [
   "./ui.js",
   "./select-menu.js",
   "./editor-sync.js",
+  "./chord-suggest.js",
   "./chords.js",
   "./tags.js",
   "./qr.js",

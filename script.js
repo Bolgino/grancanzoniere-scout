@@ -6,6 +6,7 @@ import { scanSongs, fixLyrics, describeChanges, isAutoFixable, ISSUES, suspiciou
 import { notify, appConfirm, appPrompt, openSheet, closeAllSheets } from "./ui.js";
 import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
+import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";

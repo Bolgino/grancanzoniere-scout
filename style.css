@@ -1298,3 +1298,19 @@ input::placeholder, textarea::placeholder { color: #7d889f !important; }
 .live-lead-count { font-size: 1.15rem; text-align: center; margin: 4px 0 14px; color: #e9ecef; }
 .live-lead-count .bi { color: #6ea8fe !important; margin-right: 4px; }
 .live-btn .bi-people-fill { font-size: .85em; }
+
+/* Suggerimenti degli accordi mentre scrivi [ (chord-suggest.js) */
+.chord-suggest {
+    position: absolute; z-index: 2200; display: flex; gap: 6px; padding: 6px;
+    max-width: calc(100vw - 16px); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none;
+    background: linear-gradient(180deg, #1b2437 0%, #121829 100%); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+.chord-suggest::-webkit-scrollbar { display: none; }
+.chord-suggest[hidden] { display: none !important; }
+.chord-suggest-chip {
+    flex: none; border: 1px solid rgba(255, 133, 192, 0.35); background: rgba(255, 133, 192, 0.10); color: #ff85c0;
+    font-family: monospace; font-weight: 700; font-size: .95rem; line-height: 1; padding: 8px 11px; border-radius: 999px;
+}
+.chord-suggest-chip.active { background: rgba(255, 133, 192, 0.24); border-color: #ff85c0; color: #fff; }
+.chord-suggest-chip:hover { background: rgba(255, 133, 192, 0.2); }
