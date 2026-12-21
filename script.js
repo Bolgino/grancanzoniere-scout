@@ -394,6 +394,104 @@ enableMultiTabIndexedDbPersistence(db)
       });
   });
 window.loadData = loadData;
+// --- CANZONI IN TEMPO REALE ------------------------------------------------------------------------------
+// Le canzoni arrivano da un ascolto continuo invece che da una lettura sola: quando qualcuno corregge una
+// canzone, su tutti i telefoni si aggiornano subito elenco, canzone aperta, esibizione/diretta e scalette.
+// (Una sola lettura all'apertura come prima, poi solo le canzoni cambiate.)
+let songsUnsub = null, songsFirst = null, lastSongsSnap = null;
+function songsLive() {
+    if (songsFirst) return songsFirst.then(() => lastSongsSnap);
+    songsFirst = new Promise((resolve, reject) => {
+        let done = false, waited = false;
+        const finish = () => { if (!done && lastSongsSnap) { done = true; resolve(lastSongsSnap); } };
+        setTimeout(() => { waited = true; finish(); }, 5000);
+        try {
+            songsUnsub = onSnapshot(collection(db, "songs"), { includeMetadataChanges: true }, (snap) => {
+                const firstTime = !done;
+                lastSongsSnap = snap;
+                if (firstTime) {
+                    // in linea aspetto i dati del server (la copia sul telefono può essere vecchia), al massimo 5 s
+                    if (snap.metadata.fromCache && navigator.onLine && !waited) return;
+                    return finish();
+                }
+                applySongChanges(snap.docChanges());
+            }, (err) => {
+                console.warn("Canzoni in tempo reale non disponibili:", err);
+                if (!done) { done = true; songsFirst = null; songsUnsub = null; reject(err); }
+            });
+        } catch (e) { songsFirst = null; reject(e); }
+    });
+    return songsFirst;
+}
+
+function applySongChanges(changes) {
+    if (!changes.length) return;
+    const remote = new Set(), removed = new Set(), prevSaved = new Map();
+    changes.forEach(ch => {
+        const id = ch.doc.id, pending = ch.doc.metadata && ch.doc.metadata.hasPendingWrites;
+        const i = allSongs.findIndex(x => x.id === id);
+        if (ch.type === "removed") {
+            if (i >= 0) allSongs.splice(i, 1);
+            shadow.delete(`songs/${id}`);
+            if (!pending) { removed.add(id); remote.add(id); }
+            return;
+        }
+        const data = ch.doc.data();
+        data.title = String(data.title ?? "");
+        if (!pending) shadow.set(`songs/${id}`, deepCopy(data));   // per il registro delle modifiche
+        if (data.title.startsWith("Info")) { if (i >= 0) allSongs.splice(i, 1); return; }
+        if (i < 0) allSongs.push({ id, ...data });
+        else {
+            const old = allSongs[i];
+            prevSaved.set(id, old.savedTranspose || 0);
+            Object.keys(old).forEach(k => { if (k !== "id" && !(k in data)) delete old[k]; });
+            Object.assign(old, data);
+        }
+        if (!pending) remote.add(id);    // le modifiche fatte da qui le ha già sistemate chi le ha fatte
+    });
+    if (remote.size) refreshSongViews(remote, removed, prevSaved);
+}
+
+function refreshSongViews(changed, removed, prevSaved = new Map()) {
+    window.updateTotalSongsCounter();
+    const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
+    // elenco di una sezione: ridisegno tenendo la ricerca e quante canzoni erano mostrate
+    if (active("view-list") && currentCategory) {
+        const shown = currentRenderLimit;
+        window.filterSectionList();
+        while (currentRenderLimit < shown && currentRenderLimit < currentRenderList.length) window.loadMoreSongs();
+    }
+    // canzone aperta
+    if (active("view-editor") && currentSongId && changed.has(currentSongId)) {
+        const s = allSongs.find(x => x.id === currentSongId);
+        if (!s || removed.has(currentSongId)) notify("Questa canzone è stata eliminata da un altro telefono.", "warning");
+        else if (hasUnsavedChanges) {
+            notify("Questa canzone è stata modificata da un altro telefono. Le tue modifiche non salvate sono ancora qui.", "warning",
+                { actions: [{ label: "Carica la nuova", onClick: () => { hasUnsavedChanges = false; window.openEditor(s.id); } }] });
+        } else {
+            const ed = document.getElementById("lyricsEditor");
+            // il tono segue quello salvato, se non l'avevi cambiato tu
+            const followSaved = !prevSaved.has(s.id) || currentTranspose === prevSaved.get(s.id);
+            document.getElementById("editorTitle").innerText = s.title;
+            document.getElementById("editorAuthor").innerText = s.author || "";
+            document.getElementById("editorMeta").innerText = [s.description, s.year ? `(${s.year})` : ""].filter(Boolean).join(" - ");
+            try { renderEditorTags(s); renderEditorReports(s); } catch (e) { /* niente */ }
+            if (ed && ed.value !== (s.lyrics || "")) ed.value = s.lyrics || "";
+            if (followSaved) {
+                currentTranspose = s.savedTranspose || 0;
+                document.getElementById("toneDisplay").innerText = currentTranspose === 0 ? "0" : (currentTranspose > 0 ? "+" : "") + currentTranspose;
+            }
+            window.renderPreview();
+            notify("Canzone aggiornata.", "info", { duration: 2000 });
+        }
+    }
+    // esibizione / diretta: ridisegno la canzone in corso (e la "prossima") senza perdere il punto
+    if (perform && perform.list.some(it => changed.has(it.id))) renderPerform(true);
+    // scaletta aperta
+    const sl = currentSetlistId && allSetlists.find(x => x.id === currentSetlistId);
+    if (sl && active("view-setlists") && sl.songs.some(it => changed.has(itemId(it)))) refreshSetlistViews(new Set([sl.id]));
+}
+
 async function loadData() {
     const reloadStart = performance.now();
     // Ricaricamenti successivi (dopo un salvataggio, un login...): frase random mentre arrivano i dati
@@ -407,7 +505,7 @@ async function loadData() {
             : getDocsFromCache(collection(db, name)).catch(() => getDocs(collection(db, name)));
         const [secSnap, songSnap, setlistSnap] = await Promise.all([
             readCol("sections"),
-            readCol("songs"),
+            songsLive().catch(() => readCol("songs")),   // canzoni: ascolto in tempo reale (vedi sotto)
             readCol("setlists")
         ]);
         allSections = [];
