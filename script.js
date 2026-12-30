@@ -7,6 +7,8 @@ import { notify, appConfirm, appPrompt, openSheet, closeAllSheets } from "./ui.j
 import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
+import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
+import "./guide.js";         // il punto di domanda: guida dell'app
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";
@@ -352,6 +354,8 @@ enableMultiTabIndexedDbPersistence(db)
           
           document.body.classList.toggle('user-admin', isAdmin);
           document.body.classList.toggle('super-admin', isSuperAdmin);
+          // novità dall'ultima volta (dopo che la pagina si è sistemata; per i capi anche le loro)
+          setTimeout(() => { if (window.checkNews) window.checkNews(!!isAdmin); }, 1500);
           // --------------------------------------
           
           const btnLogin = document.getElementById('btnLoginBtn');
