@@ -226,7 +226,7 @@ function render(admin, openId) {
             <summary><i class="bi ${t.icon}"></i><span>${t.title}</span>${t.admin ? '<span class="g-badge">capi</span>' : ""}</summary>
             <div class="g-body">${t.body}</div>
         </details>`;
-    const general = TOPICS.filter(t => !t.admin && visibleFor(t, admin));
+    const general = TOPICS.filter(t => !t.admin && !t.capi && visibleFor(t, admin));   // "Entrare come capo" sta solo sotto "Per i capi"
     const capi = TOPICS.filter(t => (t.admin || t.capi) && visibleFor(t, admin));
     return `<div class="guide">
         <div class="g-search"><i class="bi bi-search"></i><input type="search" class="form-control" placeholder="Cerca nella guida (es. tono, PDF, diretta...)" aria-label="Cerca nella guida"></div>

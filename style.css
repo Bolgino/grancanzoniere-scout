@@ -1436,3 +1436,9 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .sl-handle .bi { color: #7d889f !important; font-size: 1.15rem; }
 .list-group-item.sl-dragging { position: relative; z-index: 5; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(110, 168, 254, 0.6) !important; transform: scale(1.02); transition: none !important; cursor: grabbing; }
 .list-group-item.sl-dragging .sl-handle { cursor: grabbing; }
+
+/* Ultime aggiunte (home) e "Nuova" */
+.recent-title { color: #fff; font-weight: 700; margin-bottom: 10px; }
+.recent-title .bi { color: #ffc107 !important; }
+.new-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: #ffc107; color: #1b1300 !important; }
+.recent-more { background: none; border: 0; color: #6ea8fe; font-weight: 600; font-size: .9rem; padding: 8px 4px 0; }

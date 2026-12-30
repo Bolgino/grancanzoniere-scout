@@ -395,7 +395,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); });
       });
   });
 window.loadData = loadData;
@@ -429,6 +429,49 @@ function songsLive() {
     return songsFirst;
 }
 
+// --- ULTIME AGGIUNTE -------------------------------------------------------------------------------------
+// Nella home le canzoni entrate nel canzoniere negli ultimi 60 giorni; "Nuova" su quelle arrivate dopo l'ultima
+// volta che hai aperto l'app (su un telefono nuovo: dopo 7 giorni fa). All'apertura un avviso con le nuove, e
+// mentre l'app è aperta un avviso quando un capo ne aggiunge una.
+const addedTime = (s) => Number(s.addedAt || s.createdAt) || 0;
+const RECENT_DAYS = 60, RECENT_MAX = 6;
+const sinceLastVisit = (() => {   // (localStorage diretto: qui lsGet non è ancora pronto)
+    try { const v = JSON.parse(localStorage.getItem('lastVisitAt')); localStorage.setItem('lastVisitAt', JSON.stringify(Date.now())); return typeof v === "number" ? v : null; }
+    catch (e) { return null; }
+})();
+const newSince = sinceLastVisit || (Date.now() - 7 * 86400000);
+const isNewSong = (s) => addedTime(s) > newSince;
+let recentExpanded = false;
+function renderRecentSongs() {
+    const box = document.getElementById("recentSection");
+    if (!box) return;
+    const from = Date.now() - RECENT_DAYS * 86400000;
+    const list = allSongs.filter(s => addedTime(s) > from).sort((a, b) => addedTime(b) - addedTime(a));
+    if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+    const shown = recentExpanded ? list : list.slice(0, RECENT_MAX);
+    box.hidden = false;
+    box.innerHTML = `<h5 class="recent-title"><i class="bi bi-stars"></i> Ultime aggiunte</h5>
+        <div class="list-group shadow-sm">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
+            <div class="text-truncate"><strong>${escapeHtml(s.title)}</strong>${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}
+                <div class="small text-muted text-truncate">${escapeHtml([s.author, s.category].filter(Boolean).join(" · "))}</div></div>
+            <small class="text-muted text-nowrap">${agoText(addedTime(s))}</small></button>`).join("")}</div>
+        ${list.length > RECENT_MAX ? `<button type="button" class="recent-more" onclick="window.toggleRecentSongs()">${recentExpanded ? "Mostra meno" : `Mostra tutte (${list.length})`}</button>` : ""}`;
+}
+window.toggleRecentSongs = () => { recentExpanded = !recentExpanded; renderRecentSongs(); };
+// avviso all'apertura: canzoni nuove dall'ultima volta
+function notifyNewSongsSinceLastVisit() {
+    if (!sinceLastVisit) return;
+    const list = allSongs.filter(s => addedTime(s) > sinceLastVisit).sort((a, b) => addedTime(b) - addedTime(a));
+    if (!list.length) return;
+    const names = list.slice(0, 3).map(s => `«${s.title}»`).join(", ") + (list.length > 3 ? ` e altre ${list.length - 3}` : "");
+    notify(list.length === 1 ? `Canzone nuova nel canzoniere: ${names}` : `${list.length} canzoni nuove dall'ultima volta: ${names}`, "info",
+        { duration: 9000, actions: [{ label: list.length === 1 ? "Apri" : "Vedi", onClick: () => {
+            if (list.length === 1) return window.openEditor(list[0].id);
+            if (!document.getElementById("view-dashboard").classList.contains("active")) window.goHome();
+            setTimeout(() => { const b = document.getElementById("recentSection"); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
+        } }] });
+}
+
 function applySongChanges(changes) {
     if (!changes.length) return;
     const remote = new Set(), removed = new Set(), prevSaved = new Map();
@@ -445,7 +488,12 @@ function applySongChanges(changes) {
         data.title = String(data.title ?? "");
         if (!pending) shadow.set(`songs/${id}`, deepCopy(data));   // per il registro delle modifiche
         if (data.title.startsWith("Info")) { if (i >= 0) allSongs.splice(i, 1); return; }
-        if (i < 0) allSongs.push({ id, ...data });
+        if (i < 0) {
+            allSongs.push({ id, ...data });
+            // aggiunta adesso da un capo (non solo arrivata la copia dal server)
+            if (!pending && Date.now() - addedTime(data) < 10 * 60000)
+                notify(`Canzone nuova nel canzoniere: «${data.title}»`, "info", { duration: 8000, actions: [{ label: "Apri", onClick: () => window.openEditor(id) }] });
+        }
         else {
             const old = allSongs[i];
             prevSaved.set(id, old.savedTranspose || 0);
@@ -459,6 +507,7 @@ function applySongChanges(changes) {
 
 function refreshSongViews(changed, removed, prevSaved = new Map()) {
     window.updateTotalSongsCounter();
+    renderRecentSongs();
     const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
     // elenco di una sezione: ridisegno tenendo la ricerca e quante canzoni erano mostrate
     if (active("view-list") && currentCategory) {
@@ -628,6 +677,7 @@ window.renderDashboard = () => {
             favS.style.display='block';
             favC.innerHTML=favs.map(s=>`<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center" onclick="window.openEditor('${s.id}')"><div><i class="bi bi-star-fill text-warning me-2"></i> <strong>${escapeHtml(s.title)}</strong>${songTagsHtml(s)}</div><small class="text-muted">${escapeHtml(s.author || '')}</small></button>`).join('');
         } else favS.style.display='none';
+        renderRecentSongs();
 
         const c = document.getElementById("categoriesContainer"); 
         
@@ -915,7 +965,7 @@ window.renderList = (songs, isAppending = false) => {
         htmlContent += `
             <button class="list-group-item list-group-item-action p-3 border-0 mb-1 rounded shadow-sm" onclick="window.openEditor('${s.id}')">
                 <div class="d-flex w-100 justify-content-between align-items-center">
-                    <div><h6 class="mb-1 fw-bold">${escapeHtml(s.title)} ${badgeHtml} ${transBadge}</h6>${songTagsHtml(s)}</div>
+                    <div><h6 class="mb-1 fw-bold">${escapeHtml(s.title)} ${badgeHtml} ${transBadge}${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}</h6>${songTagsHtml(s)}</div>
                     <small class="text-muted">${escapeHtml(s.author || '')}</small>
                 </div>
             </button>`;
@@ -1147,7 +1197,7 @@ window.handleSongSubmission = async () => {
 
     try {
         if (isAdmin) {
-            const r = await addDoc(collection(db,"songs"), {...songData, added:true}); 
+            const r = await addDoc(collection(db,"songs"), {...songData, added:true, addedAt: Date.now()}); 
             allSongs.push({ id: r.id, ...songData, added: true });
             notifySuperadmin({ tipo: "revisione", canzone: t, autoreCanzone: a, categoria: c, da: (auth.currentUser && auth.currentUser.email) || "un admin",
                 dettagli: "Nuova canzone aggiunta da un admin", link: appLink("canzone=" + encodeURIComponent(r.id)) });
@@ -2052,7 +2102,7 @@ window.openProposalsView = () => {
         document.getElementById("loadingOverlay").style.display = "none";
     }, NAV_DELAY_MS);
 };
-window.acceptProposal=(id)=>window.confirmModal("Approvare?",async()=>{const p=allProposals.find(x=>x.id===id);await addDoc(collection(db,"songs"),{title:p.title,author:p.author,category:p.category,lyrics:p.lyrics,chords:window.extractChords(p.lyrics)});await deleteDoc(doc(db,"proposals",id));showToast("Approvata!",'success');await loadProposals();loadData();window.openProposalsView();});
+window.acceptProposal=(id)=>window.confirmModal("Approvare?",async()=>{const p=allProposals.find(x=>x.id===id);await addDoc(collection(db,"songs"),{title:p.title,author:p.author,category:p.category,lyrics:p.lyrics,chords:window.extractChords(p.lyrics),addedAt:Date.now()});await deleteDoc(doc(db,"proposals",id));showToast("Approvata!",'success');await loadProposals();loadData();window.openProposalsView();});
 window.rejectProposal=(id)=>window.confirmModal("Rifiutare?",async()=>{await deleteDoc(doc(db,"proposals",id));await loadProposals();window.openProposalsView();});
 window.confirmAdminSong = async (id) => {
     document.getElementById("loadingOverlay").style.display = "flex";
@@ -2210,7 +2260,7 @@ window.processTxtImport = () => {
                 if (songMatch) {
                     let rawContent = songMatch[2]; let title = rawContent; let author = "";
                     if (rawContent.includes("- Autore:")) { const split = rawContent.split("- Autore:"); title = split[0].trim(); author = split[1].trim(); }
-                    batch.set(doc(collection(db, "songs")), { title: title, author: author, category: currentSectionName, lyrics: "", chords: [], added: true, year: "", description: "" }); operationCount++;
+                    batch.set(doc(collection(db, "songs")), { title: title, author: author, category: currentSectionName, lyrics: "", chords: [], added: true, year: "", description: "", addedAt: Date.now() }); operationCount++;
                 }
                 if (operationCount >= 450) { await batch.commit(); batch = writeBatch(db); operationCount = 0; } // un batch già inviato non si può riusare
             }
@@ -3641,6 +3691,7 @@ window.saveAndApproveProposal = async () => {
             showToast("Proposta unita alla canzone esistente!", "success");
         } else {
             // SE NON C'ERA DUPLICATO: CREA NUOVA
+            finalData.addedAt = Date.now();   // quando è entrata nel canzoniere (per "Ultime aggiunte")
             const r = await addDoc(collection(db, "songs"), finalData);
             allSongs.push({ id: r.id, ...finalData });
             window.updateTotalSongsCounter();
