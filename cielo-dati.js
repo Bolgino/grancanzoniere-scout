@@ -1,5 +1,6 @@
 // --- DATI DEL CIELO (generato: non modificare a mano) -------------------------------------------------
 // Stelle (Hipparcos, fino a magnitudine 5.5), figure, confini, nomi e Via Lattea: d3-celestial di Olaf Frohn (BSD-3-Clause).
+// Licenza e fonti: LICENZE-CIELO.txt
 // Tabella per trovare la costellazione di un punto: Roman 1987, CDS VI/42.
 // Coordinate equatoriali J2000 in centesimi di grado (ascensione retta 0..36000, declinazione -9000..9000).
 // STARS: [ra, dec, mag*100, (B-V)*100, ...] dalla più luminosa.   CONST: [sigla, nome, latino, importanza 1-3, ra°, dec° dell'etichetta]
