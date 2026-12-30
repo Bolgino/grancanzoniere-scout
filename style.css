@@ -1554,3 +1554,11 @@ body.sky-open { overflow: hidden; }
 .sky-info-sub { color: #c6d0e6; font-size: .9rem; }
 .sky-info-pos { margin-top: 6px; font-size: .88rem; color: #ffe3a6; }
 .sky-info-more { margin-top: 6px; font-size: .86rem; color: #aeb9d3; }
+
+/* Mappa del cielo: da dove guardi */
+.sky-title { background: none; border: 0; padding: 0; color: inherit; text-align: left; }
+.sky-title:hover .sky-place-title { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.35); }
+.sky-gps { color: #7ee2a8 !important; font-size: .9em; }
+.sky-place-info { margin-top: 6px; font-size: .8rem; color: #aeb9d3; }
+.sky-ask { font-size: .92rem; }
+.sky-ask .small { color: #c6d0e6; }

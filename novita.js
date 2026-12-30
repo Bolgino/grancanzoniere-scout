@@ -9,10 +9,13 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 28;
+export const APP_VERSION = 29;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 29, date: "30 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-geo-alt", title: "Il cielo di dove sei", text: "Se permetti la posizione al telefono, lo sfondo e la mappa del cielo mostrano il cielo proprio sopra di te, anche fuori Feltre. Si sceglie nella mappa del cielo; la posizione resta sul telefono.", guide: "cielo" },
+    ] },
     { v: 28, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-stars", title: "Il cielo vero sopra Feltre", text: "Lo sfondo ora è il cielo di Feltre in questo momento: le costellazioni giuste al posto giusto, con la Via Lattea, la Luna e i pianeti.", guide: "cielo" },
         { who: "tutti", icon: "bi-compass", title: "Mappa del cielo", text: "Nel menu: \"Mappa del cielo\". Ti guardi intorno col dito, il mirino ti dice che costellazione stai guardando, tocchi una stella per sapere cos'è. Con \"Punta il telefono\" segue il telefono alzato verso il cielo.", guide: "cielo" },
