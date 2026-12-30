@@ -334,3 +334,43 @@ export function capoOptions(chordCounts) {
     const suggested = best.capo !== 0 && (best.barre < now.barre || now.avg - best.avg >= 0.75) ? best : null;
     return { options, best, suggested, current: now };
 }
+
+// --- PIANOFORTE ------------------------------------------------------------------------------------------
+// Tastiera di due ottave con i tasti dell'accordo (in posizione fondamentale); col basso diverso (Do/Mi) il basso
+// è il primo tasto, in arancione. Sotto ogni tasto premuto il nome della nota.
+export function pianoChordSvg(info) {
+    if (!info) return "";
+    const WW = 20, WH = 96, BW = 12, BH = 60, OCT = 2, top = 4;
+    const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK_AFTER = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 };
+    const nameOf = {};
+    info.tones.forEach((t, i) => { nameOf[t] = info.notes[i]; });
+    nameOf[info.bass] = info.bassName;
+    // posizioni dei tasti (0 = il Do a sinistra)
+    let rootPos = info.root;
+    const keys = new Map();   // posizione -> "tone" | "bass"
+    if (info.slash) { keys.set(info.bass, "bass"); if (rootPos <= info.bass) rootPos += 12; }
+    [...new Set(info.ints)].sort((a, b) => a - b).forEach(i => {
+        let p = rootPos + i;
+        while (p >= OCT * 12) p -= 12;
+        if (!keys.has(p)) keys.set(p, "tone");
+    });
+    const W = OCT * 7 * WW + 2, H = WH + top + 16;
+    const xWhite = (k) => (Math.floor(k / 12) * 7 + WHITE.indexOf(k % 12)) * WW + 1;
+    const xBlack = (k) => (Math.floor(k / 12) * 7 + BLACK_AFTER[k % 12] + 1) * WW + 1 - BW / 2;
+    const fill = (k, white) => keys.get(k) === "bass" ? "#ffb347" : keys.has(k) ? "var(--chord-color, #ff85c0)" : (white ? "#e9ecef" : "#141b2b");
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="chord-svg piano-svg" role="img" aria-label="Tasti: ${[...keys.keys()].sort((a, b) => a - b).map(k => nameOf[k % 12]).join(", ")}">`;
+    let labels = "";
+    for (let k = 0; k < OCT * 12; k++) {
+        if (!WHITE.includes(k % 12)) continue;
+        const x = xWhite(k);
+        s += `<rect x="${x}" y="${top}" width="${WW - 1}" height="${WH}" rx="3" fill="${fill(k, true)}" stroke="#0e1322"/>`;
+        if (keys.has(k)) labels += `<text x="${x + (WW - 1) / 2}" y="${top + WH + 12}" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor">${nameOf[k % 12]}</text>`;
+    }
+    for (let k = 0; k < OCT * 12; k++) {
+        if (WHITE.includes(k % 12)) continue;
+        const x = xBlack(k);
+        s += `<rect x="${x}" y="${top}" width="${BW}" height="${BH}" rx="2" fill="${fill(k, false)}" stroke="#0e1322"/>`;
+        if (keys.has(k)) labels += `<text x="${x + BW / 2}" y="${top + BH - 6}" font-size="7.5" font-weight="700" text-anchor="middle" fill="#1b1300">${nameOf[k % 12].replace(/#$/, "♯").replace(/b$/, "♭")}</text>`;
+    }
+    return s + labels + `</svg>`;
+}

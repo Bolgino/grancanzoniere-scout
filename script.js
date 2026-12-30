@@ -9,7 +9,7 @@ import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, d
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
 import "./guide.js";         // il punto di domanda: guida dell'app
-import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
+import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions, pianoChordSvg } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";
 import { detectPitch, noteInfo, nearestString, midiToFreq, centsBetween, TUNINGS, NOTE_NAMES } from "./tuner.js";
@@ -4354,6 +4354,11 @@ const signed = (n) => (n > 0 ? "+" + n : String(n));
 let chordInstrument = lsGet('chordInstrument', 'guitar');
 
 function chordFiguresHtml(name) {
+    // pianoforte: la tastiera con i tasti dell'accordo
+    if (chordInstrument === 'piano') {
+        const inf = chordInfo(name);
+        return inf ? `<figure class="chord-fig piano-fig">${pianoChordSvg(inf)}</figure>` : `<div class="text-muted small py-3">Non riconosco questo accordo.</div>`;
+    }
     const uke = chordInstrument === 'uke';
     const list = uke ? ukuleleVoicings(name) : guitarVoicings(name);
     if (!list.length) return `<div class="text-muted small py-3">Non ho una diteggiatura per questo accordo.</div>`;
@@ -4389,16 +4394,25 @@ function openChordSheet(el, flagged) {
     if (!info && !flagHtml) return;
     const capo = capoOfElement(el);
     const reportSong = el.closest("#performBody") && perform ? perform.list[perform.index].id : el.closest("#previewArea") ? currentSongId : null;
-    const body = () => !info ? "" : `
-        <div class="chord-sheet-notes">Note: <b>${info.notes.map(escapeHtml).join(" · ")}</b>${info.slash ? ` <span class="text-muted">· basso ${escapeHtml(info.bassName)}</span>` : ""}</div>
+    // col capotasto le forme sono "spostate": al pianoforte serve l'accordo che suona davvero
+    const sounding = capo ? nicerName(transposeChord(normalizeChord(shown), capo)) : shown;
+    const body = () => {
+        if (!info) return "";
+        const piano = chordInstrument === 'piano';
+        const ni = piano && capo ? (chordInfo(sounding) || info) : info;
+        return `
+        <div class="chord-sheet-notes">Note: <b>${ni.notes.map(escapeHtml).join(" · ")}</b>${ni.slash ? ` <span class="text-muted">· basso ${escapeHtml(ni.bassName)}</span>` : ""}</div>
         <div class="chord-tabs" role="tablist">
             <button data-inst="guitar" class="${chordInstrument === 'guitar' ? 'active' : ''}"><i class="bi bi-music-note"></i> Chitarra</button>
             <button data-inst="uke" class="${chordInstrument === 'uke' ? 'active' : ''}"><i class="bi bi-music-note-beamed"></i> Ukulele</button>
+            <button data-inst="piano" class="${piano ? 'active' : ''}"><i class="bi bi-keyboard"></i> Pianoforte</button>
         </div>
-        <div class="chord-figs">${chordFiguresHtml(shown)}</div>
-        ${capo ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Con il capotasto al ${capo}° tasto questa forma suona come <b>${escapeHtml(nicerName(transposeChord(normalizeChord(shown), capo)))}</b>.</div>` : ""}
-        <div class="chord-legend">● dito sulla corda · ○ corda a vuoto · × corda da non suonare</div>
+        <div class="chord-figs">${chordFiguresHtml(piano ? sounding : shown)}</div>
+        ${capo && !piano ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Con il capotasto al ${capo}° tasto questa forma suona come <b>${escapeHtml(sounding)}</b>.</div>` : ""}
+        ${capo && piano ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Sulla chitarra c'è il capotasto al ${capo}° tasto: al pianoforte si suona <b>${escapeHtml(sounding)}</b>.</div>` : ""}
+        <div class="chord-legend">${piano ? "In rosa i tasti da premere" + (ni.slash ? " · in arancione il basso (la nota più bassa)" : "") + " · lo strumento scelto resta per le prossime volte" : "● dito sulla corda · ○ corda a vuoto · × corda da non suonare"}</div>
         ${!isAdmin && reportSong ? `<button type="button" class="chord-report" data-act="report"><i class="bi bi-flag me-1"></i>Questo accordo è sbagliato? Segnalalo</button>` : ""}`;
+    };
     const sheet = openSheet({ title: shown || flagName, html: flagHtml + `<div class="chord-sheet-main">${body()}</div>` });
     sheet.body.addEventListener("click", (ev) => {
         const tab = ev.target.closest("[data-inst]");

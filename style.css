@@ -1442,3 +1442,9 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .recent-title .bi { color: #ffc107 !important; }
 .new-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: #ffc107; color: #1b1300 !important; }
 .recent-more { background: none; border: 0; color: #6ea8fe; font-weight: 600; font-size: .9rem; padding: 8px 4px 0; }
+
+/* Pianoforte nel diagramma degli accordi */
+.piano-fig { width: 100%; }
+.piano-svg { width: 100%; max-width: 340px; height: auto; color: #e9ecef; }
+.chord-tabs button .bi-keyboard { font-size: 1rem; }
+.chord-tabs { flex-wrap: wrap; }
