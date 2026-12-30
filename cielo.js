@@ -6,13 +6,15 @@
 //    si allarga con due dita, si tocca una stella / un pianeta / una costellazione per sapere cos'è.
 //    Al centro il mirino dice che costellazione stai guardando. "Punta il telefono" usa la bussola:
 //    alzi il telefono verso il cielo e la mappa segue. Si può cambiare l'ora (stasera, domani all'alba...).
+// 3. Da dove guardi: di base Feltre; se il telefono dà la posizione (permesso concesso) sfondo e mappa
+//    mostrano il cielo di dove sei. La posizione resta sul telefono (arrotondata a ~1 km), non va da nessuna parte.
+//    Vicino all'orizzonte c'è anche la rifrazione dell'aria (le stelle basse si vedono un po' più in alto).
 // I conti sono in cielo-astro.js, i dati (stelle, figure, confini, nomi) in cielo-dati.js.
 
 import { STARS, CONST, LINES, BOUNDS, NAMED, DSO, MW, ROMAN } from "./cielo-dati.js";
 import * as A from "./cielo-astro.js";
 import { notify } from "./ui.js";
 
-const PLACE = A.FELTRE;
 const RAD = Math.PI / 180, DEG = 180 / Math.PI;
 const SVGNS = "http://www.w3.org/2000/svg";
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -58,13 +60,89 @@ const cameraAltAz = (alt, az) => {
     const a = alt * RAD, z = az * RAD;
     return cameraFrom([Math.cos(a) * Math.sin(z), Math.cos(a) * Math.cos(z), Math.sin(a)], [-Math.sin(a) * Math.sin(z), -Math.sin(a) * Math.cos(z), Math.cos(a)]);
 };
-function projector(K, S, cx, cy, zmin = -0.75) {
+// Rifrazione: sotto i 15° di altezza l'aria alza un po' quello che vedi (all'orizzonte ~0,5°)
+const SIN15 = Math.sin(15 * RAD), SINM2 = Math.sin(-2 * RAD);
+function refractInPlace(o) {   // o = [Est, Nord, Su] unitario
+    const u = o[2];
+    if (u >= SIN15 || u <= SINM2) return o;
+    const a = Math.asin(u), na = a + A.refraction(a * DEG) * RAD, h = Math.hypot(o[0], o[1]) || 1, c = Math.cos(na) / h;
+    o[0] *= c; o[1] *= c; o[2] = Math.sin(na);
+    return o;
+}
+export const apparent = (enu) => refractInPlace([enu[0], enu[1], enu[2]]);
+// Da J2000 allo schermo: Hm (J2000 → Est/Nord/Su), rifrazione, camera C
+function projector(Hm, C, S, cx, cy, zmin = -0.75) {
+    const o = [0, 0, 0];
     return (v, i = 0) => {
-        const x = K[0] * v[i] + K[1] * v[i + 1] + K[2] * v[i + 2], y = K[3] * v[i] + K[4] * v[i + 1] + K[5] * v[i + 2], z = K[6] * v[i] + K[7] * v[i + 1] + K[8] * v[i + 2];
+        o[0] = Hm[0] * v[i] + Hm[1] * v[i + 1] + Hm[2] * v[i + 2]; o[1] = Hm[3] * v[i] + Hm[4] * v[i + 1] + Hm[5] * v[i + 2]; o[2] = Hm[6] * v[i] + Hm[7] * v[i + 1] + Hm[8] * v[i + 2];
+        refractInPlace(o);
+        const z = C[6] * o[0] + C[7] * o[1] + C[8] * o[2];
         if (z < zmin) return null;
-        const k = 2 / (1 + z);
-        return { x: cx + k * x * S, y: cy - k * y * S, z, k };
+        const x = C[0] * o[0] + C[1] * o[1] + C[2] * o[2], y = C[3] * o[0] + C[4] * o[1] + C[5] * o[2], k = 2 / (1 + z);
+        return { x: cx + k * x * S, y: cy - k * y * S, z, k, up: o[2] };
     };
+}
+
+// --- DA DOVE GUARDI ---------------------------------------------------------------------------------------
+// localStorage "skyPlace": { mode: "gps", lat, lon, acc, at } oppure { mode: "feltre" }; niente = non ancora scelto
+const FELTRE = { ...A.FELTRE, gps: false };
+const kmBetween = (a, b) => {
+    const p1 = a.lat * RAD, p2 = b.lat * RAD, dp = p2 - p1, dl = (b.lon - a.lon) * RAD;
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+const readPlacePref = () => { try { return JSON.parse(localStorage.getItem("skyPlace") || "null"); } catch (e) { return null; } };
+const savePlacePref = (p) => { try { localStorage.setItem("skyPlace", JSON.stringify(p)); } catch (e) { /* niente */ } };
+const makePlace = (p) => ({ name: kmBetween(p, A.FELTRE) < 12 ? "Feltre" : null, lat: p.lat, lon: p.lon, gps: true, acc: p.acc, at: p.at });
+let place = (() => { const p = readPlacePref(); return p && p.mode === "gps" && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? makePlace(p) : FELTRE; })();
+export const currentSkyPlace = () => place;
+const placeTitle = () => place.name ? `Cielo sopra ${place.name}` : "Cielo sopra di te";
+const coordText = (p) => `${Math.abs(p.lat).toFixed(2).replace(".", ",")}° ${p.lat >= 0 ? "N" : "S"} · ${Math.abs(p.lon).toFixed(2).replace(".", ",")}° ${p.lon >= 0 ? "E" : "O"}`;
+const geoPermission = async () => { try { return (await navigator.permissions.query({ name: "geolocation" })).state; } catch (e) { return "unknown"; } };
+const getPosition = () => new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej({ code: 0 });
+    navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: false, maximumAge: 20 * 60000, timeout: 20000 });
+});
+let locating = false;
+// ask = true quando lo chiede la persona (tocco): il telefono può mostrare la richiesta del permesso
+async function usePosition(ask) {
+    if (locating) return false;
+    locating = true; updatePlaceUi();
+    try {
+        const pos = await getPosition();
+        const p = { mode: "gps", lat: Math.round(pos.coords.latitude * 100) / 100, lon: Math.round(pos.coords.longitude * 100) / 100,
+            acc: Math.round(pos.coords.accuracy || 0), at: Date.now() };
+        savePlacePref(p);
+        const moved = !place.gps || kmBetween(place, p) > 1;
+        place = makePlace(p);
+        if (moved) placeChanged(); else updatePlaceUi();
+        if (ask) notify(place.name ? `Cielo sopra ${place.name}: sei tu.` : `Ora vedi il cielo di dove sei (${coordText(place)}).`, "success");
+        return true;
+    } catch (e) {
+        const denied = e && e.code === 1;
+        if (denied && place.gps) { place = FELTRE; placeChanged(); }
+        if (ask) notify(denied ? "Il telefono non ha dato la posizione. Per usarla permettila nelle impostazioni del browser per questo sito; intanto il cielo è quello di Feltre."
+            : !navigator.geolocation ? "Questo browser non sa dare la posizione: resta il cielo di Feltre." : "Non riesco a sapere dove sei adesso: riprova tra poco (meglio all'aperto).", "warning", { duration: 8000 });
+        return false;
+    } finally { locating = false; updatePlaceUi(); }
+}
+function useFeltre() {
+    savePlacePref({ mode: "feltre" });
+    if (place.gps) { place = FELTRE; placeChanged(); } else updatePlaceUi();
+}
+function placeChanged() {
+    if (bgState && bgState.draw) bgState.draw(true);
+    updatePlaceUi();
+    if (map) requestRender();
+}
+// senza chiedere niente: se il permesso c'è già (o era stato scelto "dove sono io") aggiorno la posizione
+async function refreshPlaceQuietly() {
+    const pref = readPlacePref();
+    if (pref && pref.mode === "feltre") return;
+    if (pref && pref.mode === "gps" && pref.at && Date.now() - pref.at < 15 * 60000 && place.gps) return;
+    const st = await geoPermission();
+    if (st === "granted" || (st === "unknown" && pref && pref.mode === "gps")) usePosition(false);
+    else if (st === "denied" && place.gps) { place = FELTRE; placeChanged(); }
 }
 
 // --- disegni comuni -------------------------------------------------------------------------------------
@@ -121,19 +199,21 @@ export function startSkyBackground() {
         catch (e) { console.warn("Cielo di sfondo non disegnato:", e); }
         first = false;
     };
+    bgState.draw = draw;
     draw(true);
     setInterval(() => draw(true), 5 * 60000);
     let rt = 0;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => draw(false), 400); });
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(true); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { draw(true); refreshPlaceQuietly(); } });
+    setTimeout(refreshPlaceQuietly, 1500);   // il cielo di dove sei, se il telefono lo permette già
 }
 
 function drawBackground(cv, svg, t, w, h, animate) {
     const mobile = w <= 768;
     const S = Math.max(w, h) / 4, cx = w / 2, cy = h / 2;   // l'orizzonte tocca il lato più lungo
-    const Hm = A.j2000ToHorizon(t, PLACE);
+    const Hm = A.j2000ToHorizon(t, place);
     const C = [-1, 0, 0, 0, 1, 0, 0, 0, 1];                 // guardo in su: destra = Ovest, su = Nord
-    const K = A.mmul(C, Hm), P = projector(K, S, cx, cy, -0.02);
+    const P = projector(Hm, C, S, cx, cy, -0.02);
     // canvas: Via Lattea e stelle deboli
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -201,16 +281,16 @@ function drawBackground(cv, svg, t, w, h, animate) {
         });
     });
     // Luna e pianeti
-    const sys = A.solarSystem(t, PLACE);
+    const sys = A.solarSystem(t, place);
     const sun = sys.find(b => b.kind === "sole");
     sys.forEach(b => {
         if (b.kind === "sole") return;
-        const v = A.mul(C, b.enu); if (v[2] < 0.02) return;
+        const v = A.mul(C, apparent(b.enu)); if (v[2] < 0.02) return;
         const k = 2 / (1 + v[2]), x = cx + k * v[0] * S, y = cy - k * v[1] * S;
         if (x < 0 || y < 0 || x > w || y > h) return;
         if (b.kind === "luna") {
             const r = mobile ? 6 : 8, ill = b.phase.illum;
-            const sv = A.mul(C, sun.enu), ang = Math.atan2(-(sv[1] - v[1]), sv[0] - v[0]);
+            const sv = A.mul(C, apparent(sun.enu)), ang = Math.atan2(-(sv[1] - v[1]), sv[0] - v[0]);
             const rx = r * Math.abs(1 - 2 * ill);
             out.push(`<g class="sky-moon" transform="translate(${f1(x)} ${f1(y)}) rotate(${f1(ang * DEG)})"><circle r="${r}" fill="rgba(70,76,96,0.85)"/>`
                 + `<path fill="#f3efe2" d="M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${f1(rx)} ${r} 0 0 ${ill < 0.5 ? 0 : 1} 0 ${-r}Z"/></g>`);
@@ -246,13 +326,21 @@ export function openSkyMap() {
     el.innerHTML = `<canvas class="sky-canvas"></canvas><div class="sky-aim"></div>
         <div class="sky-top">
             <button type="button" class="sky-btn" data-act="close" title="Chiudi"><i class="bi bi-x-lg"></i></button>
-            <div class="sky-title"><b>Cielo sopra Feltre</b><span class="sky-when"></span></div>
+            <button type="button" class="sky-title" data-act="place" title="Da dove guardi"><b class="sky-place-title">${esc(placeTitle())}</b><span class="sky-when"></span></button>
             <button type="button" class="sky-btn" data-act="search" title="Cerca"><i class="bi bi-search"></i></button>
             <button type="button" class="sky-btn" data-act="layers" title="Cosa mostrare e ora"><i class="bi bi-sliders"></i></button>
         </div>
         <div class="sky-panel sky-search" hidden><input type="search" class="sky-q" placeholder="Cerca una costellazione, una stella, un pianeta…" autocomplete="off"><div class="sky-results"></div></div>
+        <div class="sky-panel sky-ask" hidden>
+            <b>Vuoi il cielo di dove sei?</b>
+            <div class="small mt-1">Con la posizione del telefono la mappa e lo sfondo mostrano il cielo proprio sopra di te, anche quando non sei a Feltre (al campo, in gita...). La posizione resta sul telefono.</div>
+            <div class="sky-chips mt-2"><button type="button" class="sky-chip on" data-act="place-gps"><i class="bi bi-geo-alt"></i> Usa la mia posizione</button><button type="button" class="sky-chip" data-act="place-feltre">Resta su Feltre</button></div>
+        </div>
         <div class="sky-panel sky-layers" hidden>
-            <div class="sky-panel-title">Cosa mostrare</div>
+            <div class="sky-panel-title">Da dove guardi</div>
+            <div class="sky-chips"><button type="button" class="sky-chip" data-act="place-gps"><i class="bi bi-geo-alt"></i> Dove sono io</button><button type="button" class="sky-chip" data-act="place-feltre">Feltre</button></div>
+            <div class="sky-place-info"></div>
+            <div class="sky-panel-title mt-2">Cosa mostrare</div>
             <div class="sky-chips">${LAYERS_DEF.map(([k, l]) => `<button type="button" class="sky-chip" data-layer="${k}">${l}</button>`).join("")}</div>
             <div class="sky-panel-title mt-2">Giorno e ora</div>
             <div class="d-flex gap-2 flex-wrap align-items-center"><input type="datetime-local" class="sky-dt">
@@ -273,6 +361,9 @@ export function openSkyMap() {
         compass: null, layers: loadLayers(), sel: null, frame: 0, anim: null, pointers: new Map(), timer: 0, last: null };
     if ("DeviceOrientationEvent" in window && (navigator.maxTouchPoints || 0) > 0) el.querySelector("[data-act=compass]").hidden = false;
     refreshLayerChips();
+    updatePlaceUi();
+    refreshPlaceQuietly();
+    setTimeout(maybeAskPlace, 600);
     try { history.pushState({ ...(history.state || {}), sky: true }, "", location.href); } catch (e) { /* niente */ }
     bindMap();
     resizeMap();
@@ -312,7 +403,7 @@ const camOf = () => map.compass && map.compass.C ? map.compass.C : cameraAltAz(m
 const scaleOf = () => Math.min(map.w, map.h) / 2 / (2 * Math.tan(map.fov * RAD / 4));
 
 function posText(enu) {
-    const [alt, az] = A.altAz(enu);
+    const [alt, az] = A.altAz(apparent(enu));
     if (alt < -0.5) return "adesso è sotto l'orizzonte";
     return `a ${A.directionName(az)}, alta ${Math.round(alt)}° sull'orizzonte`;
 }
@@ -320,10 +411,10 @@ function posText(enu) {
 function renderMap() {
     const { w, h, dpr, layers } = map, ctx = map.cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const t = mapTime(), Hm = A.j2000ToHorizon(t, PLACE), C = camOf(), K = A.mmul(C, Hm);
-    const S = scaleOf(), cx = w / 2, cy = h / 2, P = projector(K, S, cx, cy);
+    const t = mapTime(), Hm = A.j2000ToHorizon(t, place), C = camOf(), K = A.mmul(C, Hm);
+    const S = scaleOf(), cx = w / 2, cy = h / 2, P = projector(Hm, C, S, cx, cy);
     map.last = { t, Hm, C, K, S, cx, cy, P, pts: [] };
-    const sunAlt = A.sunAltitude(t, PLACE);
+    const sunAlt = A.sunAltitude(t, place);
     // cielo: notte, crepuscolo o giorno
     const day = clamp((sunAlt + 12) / 18, 0, 1);
     const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -397,10 +488,10 @@ function renderMap() {
         map.last.pts.push({ kind: "dso", x: p.x, y: p.y, o, pr: 2 });
     });
     // Sole, Luna, pianeti
-    const sys = A.solarSystem(t, PLACE), sun = sys[0];
-    const sunC = A.mul(C, sun.enu);
+    const sys = A.solarSystem(t, place), sun = sys[0];
+    const sunC = A.mul(C, apparent(sun.enu));
     sys.forEach(b => {
-        const v = A.mul(C, b.enu); if (v[2] < -0.75) return;
+        const v = A.mul(C, apparent(b.enu)); if (v[2] < -0.75) return;
         const k = 2 / (1 + v[2]), x = cx + k * v[0] * S, y = cy - k * v[1] * S;
         if (x < -30 || y < -30 || x > w + 30 || y > h + 30) return;
         if (b.kind === "sole") {
@@ -502,6 +593,9 @@ function bindMap() {
         else if (act === "layers") { togglePanel(".sky-layers"); syncDt(); }
         else if (act === "now") { map.live = true; requestRender(); syncDt(); }
         else if (act === "minus" || act === "plus") { map.t = mapTime() + (act === "plus" ? 1 : -1) * 3600000; map.live = false; requestRender(); syncDt(); }
+        else if (act === "place") { togglePanel(".sky-layers"); syncDt(); }
+        else if (act === "place-gps") { hidePanels(); usePosition(true); }
+        else if (act === "place-feltre") { hidePanels(); useFeltre(); }
         else if (act === "tonight") { const d = new Date(); d.setHours(21, 0, 0, 0); map.t = d.getTime(); map.live = false; requestRender(); syncDt(); }
         else if (act === "compass") { if (map.compass) stopCompass(true); else startCompass(); }
         else if (act === "info-close") hideInfo();
@@ -544,6 +638,29 @@ function bindMap() {
     cv.addEventListener("pointercancel", (e) => { map.pointers.delete(e.pointerId); map.tap = null; map.pinch = null; });
     cv.addEventListener("wheel", (e) => { e.preventDefault(); map.fov = clamp(map.fov * Math.exp(e.deltaY * 0.0012), 8, 180); requestRender(); }, { passive: false });
 }
+// titolo e riquadro "Da dove guardi"
+function updatePlaceUi() {
+    if (!map) return;
+    const t = map.el.querySelector(".sky-place-title");
+    if (t) t.innerHTML = `${place.gps ? '<i class="bi bi-geo-alt-fill sky-gps"></i> ' : ""}${esc(placeTitle())}`;
+    map.el.querySelectorAll(".sky-layers [data-act=place-gps]").forEach(b => b.classList.toggle("on", place.gps));
+    map.el.querySelectorAll(".sky-layers [data-act=place-feltre]").forEach(b => b.classList.toggle("on", !place.gps));
+    const info = map.el.querySelector(".sky-place-info");
+    if (!info) return;
+    const hhmm = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    const acc = place.acc ? ` (±${place.acc < 1000 ? place.acc + " m" : Math.round(place.acc / 1000) + " km"})` : "";
+    info.innerHTML = locating ? `<span class="spinner-border spinner-border-sm me-1"></span> Cerco dove sei...`
+        : place.gps ? `Posizione del telefono: ${coordText(place)}${acc}${place.at ? `, presa alle ${hhmm(place.at)}` : ""}. Resta solo sul telefono.`
+        : `Feltre (${coordText(A.FELTRE)}). Con "Dove sono io" il cielo è quello di dove sei.`;
+}
+// la prima volta che si apre la mappa: chiedo se usare la posizione (senza far partire da solo la richiesta del telefono)
+async function maybeAskPlace() {
+    if (!map || readPlacePref() || !navigator.geolocation) return;
+    const st = await geoPermission();
+    if (!map || st === "granted" || st === "denied") return;
+    if (map.el.querySelector(".sky-panel:not([hidden]), .sky-info:not([hidden])")) return;
+    map.el.querySelector(".sky-ask").hidden = false;
+}
 function refreshLayerChips() { map.el.querySelectorAll("[data-layer]").forEach(b => b.classList.toggle("on", !!map.layers[b.dataset.layer])); }
 function syncDt() {
     const t = new Date(mapTime()), pad = (x) => String(x).padStart(2, "0");
@@ -585,7 +702,7 @@ function onTap(x, y) {
 }
 function enuOfItem(it) {
     const L = map.last, t = mapTime();
-    if (it.b) { const b = A.solarSystem(t, PLACE).find(x => x.name === it.b.name); return b ? b.enu : it.b.enu; }
+    if (it.b) { const b = A.solarSystem(t, place).find(x => x.name === it.b.name); return b ? b.enu : it.b.enu; }
     if (it.v) return A.mul(L.Hm, it.v);
     if (it.kind === "costellazione") { const c = CINFO[it.id]; return A.mul(L.Hm, c.labels[0]); }
     return null;
@@ -723,4 +840,4 @@ function onOrient(e, c) {
 }
 
 // per le prove
-export const _test = { cameraAltAz, constOfVec, get map() { return map; } };
+export const _test = { cameraAltAz, constOfVec, get map() { return map; }, get place() { return place; } };
