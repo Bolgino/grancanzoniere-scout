@@ -17,6 +17,7 @@ const TOPICS = [
             <li>${k("", "Tutto")} ${k("bi-music-note-beamed", "Titolo")} ${k("bi-person", "Autore")} ${k("bi-text-paragraph", "Testo")} scelgono dove cercare.</li>
             <li>${k("bi-funnel", "Momento e branca")} filtra per etichetta (Messa, fuoco, strada, L/C, E/G, R/S...); ${k("bi-star-fill")} mostra solo i tuoi preferiti.</li>
             <li>Oppure tocca una <b>sezione</b> e cerca dentro con <i>Filtra in questa sezione</i>.</li>
+            <li>Il pallino accanto a ogni canzone: <span class="status-dot status-green" style="margin:0 2px"></span> verde = nessuna segnalazione, <span class="status-dot status-yellow" style="margin:0 2px"></span> giallo = senza accordi, <span class="status-dot status-red" style="margin:0 2px"></span> rosso = qualcuno ha segnalato un errore (aprendola vedi quale).</li>
             <li>In alto ${k("bi-music-note-beamed", "123")} è il numero di canzoni del canzoniere.</li>
             <li>${k("bi-stars", "Ultime aggiunte")} (pagina iniziale): tocca il tasto per vedere le canzoni messe da poco, ritoccalo per chiuderle. Sul tasto c'è quante sono nuove: quelle arrivate dall'ultima volta che hai aperto l'app hanno ${k("", "Nuova")}, anche nell'elenco. Se un capo aggiunge una canzone mentre l'app è aperta compare un avviso con ${k("", "Apri")}.</li>
         </ul>`,
@@ -88,7 +89,7 @@ const TOPICS = [
         id: "segnalare", icon: "bi-flag", title: "Segnalare un errore", views: [],
         body: `<ul>
             <li>Nella canzone tocca ${k("bi-flag")}, scegli cosa non va (accordi sbagliati, nel punto sbagliato, mancanti, testo, tonalità, dati, canzone doppia...) e scrivi due parole.</li>
-            <li>La segnalazione arriva ai capi.</li>
+            <li>La segnalazione arriva ai capi. Finché non la sistemano, la canzone ha il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e chi la apre vede l'avviso col motivo (senza il tuo nome).</li>
         </ul>`,
     },
     {
@@ -124,6 +125,7 @@ const TOPICS = [
             <li>A sinistra il <b>testo con le [ ]</b>, a destra l'<b>anteprima</b>: ogni riga sta accanto alla sua, anche quando va a capo. La fascia azzurra segna la riga su cui scrivi.</li>
             <li><b>Doppio tocco sull'anteprima</b>: il cursore va nel testo in quel punto; su un accordo lo seleziona, pronto da riscrivere.</li>
             <li><b>Trascina un accordo</b> dell'anteprima sopra un'altra sillaba (anche su un'altra riga): si sposta nel testo. Sul computer Ctrl+Z annulla.</li>
+            <li>${k("bi-eye", "Solo accordi sopra")} nasconde il testo con le [ ] e lascia l'anteprima larga: sistemi la canzone solo trascinando gli accordi, ${k("bi-arrow-counterclockwise", "Annulla")} rimette l'ultimo spostamento. ${k("bi-code-square", "Mostra le [ ]")} (o doppio tocco su un punto) riapre il testo. La scelta resta su questo telefono.</li>
             <li>Scrivendo <code>[</code> compare la barra con gli accordi della canzone; ${k("", "B")} ${k("", "I")} grassetto e corsivo.</li>
             <li>${k("bi-pencil-fill")} titolo, autore, sezione, anno e nota. ${k("bi-tags", "Etichette")} i momenti (Messa, fuoco, strada, branca...).</li>
             <li>${k("bi-save", "Salva")} salva il testo <b>e il tono</b> che vedi: con ${k("", "b")}/${k("", "#")} + Salva cambi il tono della canzone per tutti.</li>
@@ -161,7 +163,8 @@ const TOPICS = [
         id: "segnalazioni", admin: true, icon: "bi-flag-fill", title: "Le segnalazioni", views: ["view-reports"],
         body: `<ul>
             <li>Area Capi → <b>Segnalazioni</b>: cosa hanno segnalato e su quale canzone (arriva anche una mail).</li>
-            <li>Apri la canzone, correggi e salva, poi segna la segnalazione come risolta.</li>
+            <li>Apri la canzone, correggi e salva, poi segna la segnalazione come risolta: il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e l'avviso per gli altri spariscono.</li>
+            <li>Nella pagina iniziale, sotto ogni sezione: quante canzoni sono a posto <span class="status-dot status-green" style="margin:0 2px"></span>, senza accordi <span class="status-dot status-yellow" style="margin:0 2px"></span> e segnalate <span class="status-dot status-red" style="margin:0 2px"></span>.</li>
         </ul>`,
     },
     {

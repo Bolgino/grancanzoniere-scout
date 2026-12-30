@@ -359,6 +359,7 @@ enableMultiTabIndexedDbPersistence(db)
           // novità dall'ultima volta (dopo che la pagina si è sistemata; per i capi anche le loro)
           setTimeout(() => { if (window.checkNews) window.checkNews(!!isAdmin); }, 1500);
           if (isAdmin) setTimeout(runAutoBackup, 6000);   // backup settimanale (se non è già stato provato)
+          applyPreviewOnly();   // "Solo accordi sopra" vale solo per i capi
           // --------------------------------------
           
           const btnLogin = document.getElementById('btnLoginBtn');
@@ -398,7 +399,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); watchReportFlags(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
       });
   });
 window.loadData = loadData;
@@ -707,28 +708,27 @@ window.renderDashboard = () => {
                 let adminStatsHtml = "";
                 
                 if (isAdmin) {
+                    // pallini: verde = a posto, giallo = senza accordi, rosso = segnalata (vedi songDot)
                     let countGreen = 0;  
-                    let countOrange = 0; 
+                    let countYellow = 0; 
                     let countRed = 0;    
                     
                     sectionSongs.forEach(s => {
-                        const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-                        const hasChords = s.lyrics && s.lyrics.includes("[");
-                        
-                        if (hasLyrics && hasChords) countGreen++;
-                        else if (hasLyrics) countOrange++;
-                        else countRed++;
+                        const st = songStatus(s);
+                        if (st === "red") countRed++;
+                        else if (st === "yellow") countYellow++;
+                        else countGreen++;
                     });
                     
                     adminStatsHtml = `
                         <div class="mt-2 d-flex justify-content-center gap-3 small border-top border-secondary pt-2">
-                            <span title="Complete" class="text-white-50 d-flex align-items-center">
+                            <span title="Nessuna segnalazione" class="text-white-50 d-flex align-items-center">
                                 <span class="status-dot status-green m-0 me-1"></span>${countGreen}
                             </span>
-                            <span title="Solo Testo (Mancano accordi)" class="text-white-50 d-flex align-items-center">
-                                <span class="status-dot status-orange m-0 me-1"></span>${countOrange}
+                            <span title="Senza accordi" class="text-white-50 d-flex align-items-center">
+                                <span class="status-dot status-yellow m-0 me-1"></span>${countYellow}
                             </span>
-                            <span title="Vuote (Da compilare)" class="text-white-50 d-flex align-items-center">
+                            <span title="Segnalate" class="text-white-50 d-flex align-items-center">
                                 <span class="status-dot status-red m-0 me-1"></span>${countRed}
                             </span>
                         </div>
@@ -856,19 +856,8 @@ window.performGlobalSearch = () => {
     let htmlContent = (filtersActive() ? `<div class="col-12 filters-summary">${filtersSummary(allRes.length)}</div>` : "") + (res.length ? res.map(({ s, m }) => {
         let badgeHtml = "";
         
-        // LOGICA BOLLINI ADMIN
-        if (isAdmin) {
-            const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-            const hasChords = s.lyrics && s.lyrics.includes("[");
-            
-            if (hasLyrics && hasChords) {
-                badgeHtml = `<span class="status-dot status-green" title="Completo"></span>`;
-            } else if (hasLyrics) {
-                badgeHtml = `<span class="status-dot status-orange" title="Solo Testo"></span>`;
-            } else {
-                badgeHtml = `<span class="status-dot status-red" title="Vuoto"></span>`;
-            }
-        }
+        // PALLINO: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
+        badgeHtml = songDot(s);
 
         // LOGICA BOLLINO TONALITÀ
         let transBadge = "";
@@ -960,13 +949,7 @@ window.renderList = (songs, isAppending = false) => {
     songsToShow.forEach(s => {
         let badgeHtml = "";
         
-        if (isAdmin) {
-            const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-            const hasChords = s.lyrics && s.lyrics.includes("[");
-            if (hasLyrics && hasChords) badgeHtml = `<span class="status-dot status-green" title="Completo"></span>`;
-            else if (hasLyrics) badgeHtml = `<span class="status-dot status-orange" title="Solo Testo"></span>`;
-            else badgeHtml = `<span class="status-dot status-red" title="Vuoto"></span>`;
-        }
+        badgeHtml = songDot(s);   // verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
 
         let transBadge = "";
         if (s.savedTranspose && s.savedTranspose !== 0) {
@@ -2250,6 +2233,38 @@ window.goBackToList = () => {
 window.changeTone=(d)=>{currentTranspose+=d;document.getElementById("toneDisplay").innerText=currentTranspose>0?"+"+currentTranspose:String(currentTranspose);window.renderPreview();};
 window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSize+d));window.renderPreview();};
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
+// --- SOLO ACCORDI SOPRA (capi, editor) -------------------------------------------------------------------
+// Nasconde il testo con le [ ] e lascia l'anteprima larga: si sistemano le canzoni trascinando gli accordi
+// (editor-sync.js). La scelta resta su questo telefono. Doppio tocco sull'anteprima: torna il testo con le [ ].
+let previewOnly = (() => { try { return localStorage.getItem("editorPreviewOnly") === "1"; } catch (e) { return false; } })();
+function updateChordUndo() {
+    const b = document.getElementById("btnChordUndo");
+    if (b) b.disabled = !(window.chordUndoCount && window.chordUndoCount("lyricsEditor"));
+}
+function applyPreviewOnly() {
+    const on = previewOnly && !!isAdmin;   // solo per i capi (sullo stesso telefono può entrare anche chi non lo è)
+    document.body.classList.toggle("editor-preview-only", on);
+    const ta = document.getElementById("lyricsEditor");
+    if (ta) { if (on) ta.dataset.dragHidden = "1"; else delete ta.dataset.dragHidden; }
+    window.dispatchEvent(new Event("resize"));   // editor-sync.js ricontrolla testo e anteprima
+    const b = document.getElementById("btnPreviewOnly");
+    if (b) {
+        b.classList.toggle("active", previewOnly);
+        b.innerHTML = previewOnly ? '<i class="bi bi-code-square"></i> <span>Mostra le [ ]</span>' : '<i class="bi bi-eye"></i> <span>Solo accordi sopra</span>';
+        b.title = previewOnly ? "Mostra di nuovo il testo con gli accordi tra [ ]" : "Mostra solo il testo con gli accordi sopra: trascina gli accordi per spostarli";
+    }
+    updateChordUndo();
+}
+window.togglePreviewOnly = () => {
+    previewOnly = !previewOnly;
+    try { localStorage.setItem("editorPreviewOnly", previewOnly ? "1" : "0"); } catch (e) { /* niente */ }
+    applyPreviewOnly();
+};
+window.exitPreviewOnly = () => { if (previewOnly) window.togglePreviewOnly(); };
+window.undoChordMoveBtn = () => { if (window.undoChordMove) window.undoChordMove("lyricsEditor"); updateChordUndo(); };
+document.addEventListener("chordmoved", updateChordUndo);
+document.getElementById("lyricsEditor")?.addEventListener("input", () => setTimeout(updateChordUndo, 0));
+applyPreviewOnly();
 window.toggleFavorite=()=>{if(favorites.includes(currentSongId))favorites=favorites.filter(id=>id!==currentSongId);else{favorites.push(currentSongId);showToast("Aggiunta ai preferiti",'success');}localStorage.setItem('scoutFavorites',JSON.stringify(favorites));updateFavIcon();};
 function updateFavIcon(){document.getElementById('favIcon').className=favorites.includes(currentSongId)?"bi bi-star-fill":"bi bi-star";}
 window.processTxtImport = () => {
@@ -5635,6 +5650,62 @@ let allReports = [], reportsBlocked = false;
 const reportsFor = (id) => allReports.filter(r => r.songId === id);
 const isPermissionError = (err) => /permission/i.test(`${(err && err.code) || ""} ${(err && err.message) || ""}`);
 
+// --- SEGNALAZIONI VISTE DA TUTTI (pallino rosso e avviso nella canzone) -----------------------------------
+// Le segnalazioni vere le leggono solo i capi (regole di Firestore). Per far sapere a tutti quali canzoni sono
+// segnalate e perché, c'è un riassunto in stats/_segnalazioni (stats si legge e si scrive da tutti):
+// { songs: { idCanzone: { chiave: { type, note, at } } } }. Chi segnala aggiunge la sua riga, il capo la toglie
+// quando la segna risolta; ogni volta che un capo carica le segnalazioni il riassunto si rimette in pari.
+const flagsRef = () => doc(db, "stats", "_segnalazioni");
+let reportFlags = {}, reportsLoadedAt = 0;
+const flagList = (id) => Object.entries(reportFlags[id] || {}).map(([key, f]) => ({ key, ...f })).sort((a, b) => (b.at || 0) - (a.at || 0));
+// segnalazioni aperte di una canzone: per i capi quelle vere, per gli altri il riassunto
+const openReportsOf = (id) => isAdmin && reportsLoadedAt && !reportsBlocked ? reportsFor(id) : flagList(id);
+function songStatus(s) {
+    if (openReportsOf(s.id).length) return "red";
+    if (!(s.lyrics && s.lyrics.includes("["))) return "yellow";
+    return "green";
+}
+function songDot(s) {
+    const st = songStatus(s), n = st === "red" ? openReportsOf(s.id).length : 0;
+    const title = st === "red" ? (n === 1 ? "1 segnalazione" : `${n} segnalazioni`) : st === "yellow" ? "Senza accordi" : "Nessuna segnalazione";
+    return `<span class="status-dot status-${st}" title="${title}"></span>`;
+}
+let flagsWatch = null;
+function watchReportFlags() {
+    if (flagsWatch) return;
+    flagsWatch = onSnapshot(flagsRef(), (snap) => {
+        const d = snap.exists() ? snap.data() : null;
+        reportFlags = (d && d.songs) || {};
+        refreshFlagViews();
+    }, (err) => { console.warn("Riassunto segnalazioni non letto:", err); flagsWatch = null; });
+}
+function refreshFlagViews() {
+    const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
+    if (active("view-list") && currentCategory) {
+        const shown = currentRenderLimit, y = window.scrollY;
+        window.filterSectionList();
+        while (currentRenderLimit < shown && currentRenderLimit < currentRenderList.length) window.loadMoreSongs();
+        window.scrollTo(0, y);
+    }
+    if (active("view-editor") && currentSongId) renderEditorReports(allSongs.find(x => x.id === currentSongId));
+    if (active("view-dashboard") && isAdmin && typeof window.renderDashboard === "function") window.renderDashboard();
+}
+// (solo capi) rimette il riassunto uguale alle segnalazioni vere
+async function syncReportFlags() {
+    if (!isAdmin || reportsBlocked || !reportsLoadedAt) return;
+    const want = {};
+    allReports.forEach(r => { if (r.songId) (want[r.songId] ||= {})[r.flag || r.id] = { type: r.type || "", note: String(r.note || "").slice(0, 300), at: r.at || 0 }; });
+    const patch = {}; let n = 0;
+    const put = (id, key, v) => { (patch[id] ||= {})[key] = v; n++; };
+    Object.entries(want).forEach(([id, m]) => Object.entries(m).forEach(([k, v]) => { if (!(reportFlags[id] && reportFlags[id][k])) put(id, k, v); }));
+    // tolgo quelle risolte (non quelle arrivate dopo che ho caricato le segnalazioni)
+    Object.entries(reportFlags).forEach(([id, m]) => Object.entries(m || {}).forEach(([k, f]) => {
+        if (!(want[id] && want[id][k]) && (f && f.at || 0) < reportsLoadedAt - 10 * 60000) put(id, k, deleteField());
+    }));
+    if (!n) return;
+    try { await setDoc(flagsRef(), { songs: patch }, { merge: true }); } catch (e) { console.warn("Riassunto segnalazioni non aggiornato:", e); }
+}
+
 // Canzone e tonalità che la persona sta guardando adesso (editor o modalità esibizione)
 function reportContext(songId) {
     if (perform && (!songId || songId === perform.list[perform.index].id)) {
@@ -5673,8 +5744,11 @@ window.openReportSheet = (prefill = {}) => {
         const data = { songId: s.id, title: s.title || "", author: s.author || "", category: s.category || "", type,
                        note: note.value.trim().slice(0, 1000), name: name.value.trim().slice(0, 60),
                        trans: ctxR.trans || 0, capo: ctxR.capo || 0, at: Date.now(), device: deviceId };
+        data.flag = "r" + data.at + Math.floor(Math.random() * 10000);   // la sua riga nel riassunto per tutti
         lsSet('reportName', data.name);
         const sending = addDoc(collection(db, "reports"), data);
+        setDoc(flagsRef(), { songs: { [s.id]: { [data.flag]: { type, note: data.note.slice(0, 300), at: data.at } } } }, { merge: true })
+            .catch(e => console.warn("Riassunto segnalazioni non aggiornato:", e));
         notifySuperadmin({ tipo: "segnalazione", canzone: data.title, autoreCanzone: data.author, categoria: data.category, da: data.name || "anonimo",
             dettagli: [REPORT_LABEL[type] || type, data.note, data.trans ? `la vedeva con il tono ${signed(data.trans)}` : "", data.capo ? `capotasto ${data.capo}` : ""].filter(Boolean).join(" · "),
             link: appLink("canzone=" + encodeURIComponent(s.id)) });
@@ -5710,11 +5784,14 @@ function reportSendError(err) {
 async function loadReports() {
     if (!isAdmin) return;
     try {
+        const t0 = Date.now();
         const snap = await getDocs(collection(db, "reports"));
         allReports = [];
         snap.forEach(d => allReports.push({ id: d.id, ...d.data() }));
         allReports.sort((a, b) => (b.at || 0) - (a.at || 0));
         reportsBlocked = false;
+        reportsLoadedAt = t0;
+        setTimeout(syncReportFlags, 1500);   // pallini e avvisi per tutti
     } catch (err) {
         allReports = [];
         reportsBlocked = isPermissionError(err);
@@ -5730,6 +5807,7 @@ function refreshReportsUi() {
     const view = document.querySelector(".view-screen.active");
     if (view && view.id === "view-reports") renderReportsView();
     if (view && view.id === "view-editor") renderEditorReports(allSongs.find(x => x.id === currentSongId));
+    if (view && (view.id === "view-list" || view.id === "view-dashboard")) refreshFlagViews();   // pallini
 }
 
 function reportMeta(r) {
@@ -5775,6 +5853,14 @@ function renderReportsView() {
 function renderEditorReports(s) {
     const box = document.getElementById("editorReports");
     if (!box) return;
+    if (!isAdmin) {   // chi non è capo: avviso che la canzone è stata segnalata e perché
+        const fl = s ? flagList(s.id) : [];
+        box.innerHTML = fl.length ? `<div class="song-warning"><i class="bi bi-exclamation-triangle-fill"></i><div>
+            <b>Attenzione: questa canzone ha ricevuto ${fl.length === 1 ? "una segnalazione" : `${fl.length} segnalazioni`}</b>
+            ${fl.map(r => `<div class="song-warning-item">per <b>${escapeHtml(REPORT_LABEL[r.type] || r.type || "un errore")}</b>${r.note ? `: «${escapeHtml(r.note)}»` : ""}</div>`).join("")}
+            <div class="small opacity-75 mt-1">I capi la stanno controllando: intanto potrebbe avere degli errori.</div></div></div>` : "";
+        return;
+    }
     const list = isAdmin && s ? reportsFor(s.id) : [];
     if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="editor-reports"><div class="d-flex align-items-center gap-2 mb-1"><i class="bi bi-flag-fill"></i><b>${list.length === 1 ? "1 segnalazione" : `${list.length} segnalazioni`}</b>
@@ -5790,11 +5876,16 @@ async function resolveReports(ids) {
     refreshReportsUi();
     try {
         await Promise.all(gone.map(r => deleteDoc(doc(db, "reports", r.id))));
+        // via dal riassunto per tutti (pallino rosso e avviso nella canzone)
+        const off = {};
+        gone.forEach(r => { if (r.songId) (off[r.songId] ||= {})[r.flag || r.id] = deleteField(); });
+        if (Object.keys(off).length) setDoc(flagsRef(), { songs: off }, { merge: true }).catch(e => console.warn("Riassunto segnalazioni non aggiornato:", e));
         notify(gone.length === 1 ? "Segnalazione risolta" : `${gone.length} segnalazioni risolte`, "success", { duration: 5000, actions: [{ label: "Annulla", primary: false, onClick: async () => {
             try {
                 for (const r of gone) { const { id, ...data } = r; const ref = await addDoc(collection(db, "reports"), data); allReports.push({ id: ref.id, ...data }); }
                 allReports.sort((a, b) => (b.at || 0) - (a.at || 0));
                 refreshReportsUi();
+                syncReportFlags();
             } catch (err) { notify("Non riesco ad annullare: " + err.message, "danger"); }
         } }] });
     } catch (err) {

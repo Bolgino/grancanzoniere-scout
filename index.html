@@ -590,6 +590,7 @@
                         <button class="btn btn-outline-success btn-sm" id="btnAutoScroll" onclick="window.toggleAutoScroll()" title="Auto-Scroll">
                             <i class="bi bi-mouse3"></i>
                         </button>
+                        <button class="btn btn-outline-light btn-sm admin-only" id="btnPreviewOnly" onclick="window.togglePreviewOnly()" title="Mostra solo il testo con gli accordi sopra: trascina gli accordi per spostarli"><i class="bi bi-eye"></i> <span>Solo accordi sopra</span></button>
                         <button class="btn btn-success btn-sm admin-only fw-bold" onclick="window.saveSong()">
                             <i class="bi bi-save"></i> Salva
                         </button>
@@ -611,6 +612,12 @@
             </div>
 
             <div id="editorReports"></div>
+
+            <div id="previewOnlyBar" class="preview-only-bar">
+                <i class="bi bi-arrows-move"></i>
+                <span>Trascina un accordo sopra un'altra sillaba per spostarlo. Doppio tocco per aprire il testo con le [ ] in quel punto.</span>
+                <button type="button" id="btnChordUndo" class="btn btn-sm btn-outline-light" onclick="window.undoChordMoveBtn()" disabled><i class="bi bi-arrow-counterclockwise"></i> Annulla</button>
+            </div>
 
             <div class="row h-100">
                 <div class="col-md-5 mb-3 admin-block" style="display:none;">
