@@ -384,6 +384,7 @@ body.super-admin .super-admin-flex { display: flex !important; }
 .status-green { background-color: #2ecc71; box-shadow: 0 0 5px #2ecc71; }
 .status-orange { background-color: #f39c12; box-shadow: 0 0 5px #f39c12; }
 .status-red { background-color: #e74c3c; box-shadow: 0 0 5px #e74c3c; }
+.status-yellow { background-color: #ffc107; box-shadow: 0 0 5px #ffc107; }
 
 
 /* --- FIX CRITICI PER LEGGIBILITÀ --- */
@@ -1441,6 +1442,13 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .recent-title { color: #fff; font-weight: 700; margin-bottom: 10px; }
 .recent-title .bi { color: #ffc107 !important; }
 .new-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: #ffc107; color: #1b1300 !important; }
+.recent-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 14px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(21, 29, 49, 0.7); color: #dfe6f5; font-weight: 600; text-align: left; }
+.recent-toggle:hover { background: rgba(30, 40, 66, 0.85); }
+.recent-toggle .bi-stars { color: #ffc107 !important; }
+.recent-toggle .recent-count { font-size: .78rem; color: #8b95ab; font-weight: 500; }
+.recent-toggle .recent-chev { margin-left: auto; transition: transform .2s ease; color: #8b95ab !important; }
+.recent-toggle.open .recent-chev { transform: rotate(180deg); }
 .recent-more { background: none; border: 0; color: #6ea8fe; font-weight: 600; font-size: .9rem; padding: 8px 4px 0; }
 
 /* Pianoforte nel diagramma degli accordi */
@@ -1458,3 +1466,22 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .backup-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .backup-rules { padding: 8px 2px 2px; font-size: .9rem; }
 .backup-rules .rules-snippet { white-space: pre; overflow-x: auto; background: rgba(0, 0, 0, 0.35); padding: 8px 10px; border-radius: 8px; font-size: .8rem; color: #ffd65a; }
+
+/* Editor: "Solo accordi sopra" (capi) */
+.preview-only-bar { display: none; }
+body.user-admin.editor-preview-only #view-editor .preview-only-bar {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 12px;
+    background: rgba(255, 133, 192, 0.08); border: 1px solid rgba(255, 133, 192, 0.25); color: #f3d6e5; font-size: .88rem;
+}
+body.user-admin.editor-preview-only #view-editor .preview-only-bar .bi-arrows-move { color: #ff85c0 !important; font-size: 1.1rem; }
+body.user-admin.editor-preview-only #view-editor .preview-only-bar .btn { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
+body.user-admin.editor-preview-only #view-editor .admin-block { display: none !important; }
+body.user-admin.editor-preview-only #previewContainerCol { flex: 0 0 100%; max-width: 100%; width: 100%; }
+body.user-admin.editor-preview-only #previewArea .chord-span[data-o] { cursor: grab; }
+#btnPreviewOnly.active { background: rgba(255, 133, 192, 0.18); border-color: rgba(255, 133, 192, 0.6); color: #ffd1e6; }
+
+/* Canzone segnalata: avviso per chi non è capo */
+.song-warning { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+    background: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.4); color: #ffe7a3; font-size: .92rem; }
+.song-warning > .bi { color: #ffc107 !important; font-size: 1.2rem; margin-top: 1px; }
+.song-warning-item { margin-top: 2px; }

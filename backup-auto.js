@@ -20,7 +20,9 @@ export const backupState = { denied: false, last: null, error: "" };
 
 export function initBackup(api) { fs = api; }
 
-const isDenied = (e) => /permission|insufficient/i.test(`${(e && e.code) || ""} ${(e && e.message) || ""}`);
+export const isDenied = (e) => /permission|insufficient/i.test(`${(e && e.code) || ""} ${(e && e.message) || ""}`);
+export const errorText = (e) => [e && e.code, (e && e.message) || String(e)].filter(Boolean).join(": ");
+export const backupDue = (last) => !last || Date.now() - last.at >= BACKUP_DAYS * 86400000;
 
 async function gzip(text) {
     if (typeof CompressionStream === "undefined") return null;
@@ -90,33 +92,35 @@ export async function deleteBackup(b) {
     for (let k = 0; k < (b.parts || 1); k++) { try { await fs.deleteDoc(fs.doc(fs.db, "backupParts", `${b.id}_${k}`)); } catch (e) { /* niente */ } }
 }
 
-// All'apertura (solo per i capi): se l'ultimo ha più di 7 giorni ne fa uno nuovo e tiene gli ultimi 8
+// Tiene solo gli ultimi 8
+export async function pruneBackups() {
+    const all = await listBackups();
+    for (const old of all.slice(BACKUP_KEEP)) { try { await deleteBackup(old); } catch (e) { /* niente */ } }
+}
+
+// All'apertura (solo per i capi) e aprendo Controllo canzoni: se l'ultimo ha più di 7 giorni ne fa uno nuovo.
+// Se il database rifiuta riprova all'apertura dopo (basta aggiungere la regola, non c'è da aspettare).
 export async function maybeAutoBackup(getSongs, getSections) {
     if (!fs || running) return null;
-    try {   // se il database aveva rifiutato, riprovo al massimo una volta al giorno
-        const t = Number(localStorage.getItem("backupDeniedAt") || 0);
-        if (t && Date.now() - t < 86400000) { backupState.denied = true; return null; }
-    } catch (e) { /* niente */ }
     running = true;
     try {
         const snap = await fs.getDocs(fs.query(fs.collection(fs.db, "backups"), fs.orderBy("at", "desc"), fs.limit(1)));
         let last = null;
         snap.forEach(d => { if (!last) last = { id: d.id, ...d.data() }; });
         backupState.last = last;
-        if (last && Date.now() - last.at < BACKUP_DAYS * 86400000) return null;
+        backupState.denied = false;
+        if (!backupDue(last)) return null;
         const songs = getSongs();
         if (!songs.length) return null;
         const made = await makeBackup(songs, getSections(), true);
-        const all = await listBackups();
-        for (const old of all.slice(BACKUP_KEEP)) { try { await deleteBackup(old); } catch (e) { /* niente */ } }
-        try { localStorage.removeItem("backupDeniedAt"); } catch (e) { /* niente */ }
+        await pruneBackups();
+        backupState.error = "";
         return made;
     } catch (e) {
-        if (isDenied(e)) {
-            backupState.denied = true;
-            try { localStorage.setItem("backupDeniedAt", String(Date.now())); } catch (err) { /* niente */ }
-        } else backupState.error = (e && e.message) || String(e);
+        if (isDenied(e)) backupState.denied = true;
+        backupState.error = errorText(e);
         console.warn("Backup automatico non fatto:", e);
         return null;
     } finally { running = false; }
 }
+export const backupRunning = () => running;

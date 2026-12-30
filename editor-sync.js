@@ -10,6 +10,9 @@
 //    sposta nel testo.
 // Quando le due caselle sono una sotto l'altra (telefono in verticale) resta il doppio tocco e la riga segnata
 // nell'anteprima; l'allineamento non serve.
+// "Solo accordi sopra" (capi, editor): il testo con le [ ] è nascosto (data-drag-hidden="1" sulla casella) ma gli
+// accordi si trascinano lo stesso; "Annulla" (o Ctrl+Z) rimette l'ultimo spostamento; il doppio tocco riapre il
+// testo con le [ ] proprio in quel punto.
 // L'anteprima deve essere fatta con lyricsToHtml(..., withSource = true): righe con data-line, pezzi con data-o.
 
 const PAIRS = [
@@ -83,7 +86,7 @@ function mirrorFor(L) {
 
 function align(L) {
     const { ta, pv } = L;
-    pv.toggleAttribute("data-src-linked", visible(ta) && visible(pv));
+    pv.toggleAttribute("data-src-linked", (visible(ta) || ta.dataset.dragHidden === "1") && visible(pv));   // (testo nascosto: "solo accordi sopra")
     if (!isSide(L)) { if (L.side) reset(L); return; }
     L.side = true;
     const lines = lineEls(pv);
@@ -317,12 +320,21 @@ function jump(L, x, y, target) {
     if (li >= src.length) return;
     const { start, end } = sourceRange(lineEl, src[li], target, x, y);
     const before = src.slice(0, li).reduce((a, l) => a + l.length + 1, 0);
-    const sel = window.getSelection && window.getSelection();
-    if (sel) sel.removeAllRanges();
-    try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
-    ta.setSelectionRange(before + start, before + Math.max(start, end));
-    revealCaret(L, li);
-    markCurrent(L, true);
+    const place = () => {
+        const sel = window.getSelection && window.getSelection();
+        if (sel) sel.removeAllRanges();
+        try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+        ta.setSelectionRange(before + start, before + Math.max(start, end));
+        revealCaret(L, li);
+        markCurrent(L, true);
+    };
+    // "solo accordi sopra": prima rimetto il testo con le [ ], poi vado lì
+    if (!visible(ta) && ta.dataset.dragHidden === "1" && window.exitPreviewOnly) {
+        window.exitPreviewOnly();
+        requestAnimationFrame(() => requestAnimationFrame(place));
+        return;
+    }
+    place();
 }
 
 // Porta in vista la riga col cursore (serve quando testo e anteprima sono uno sotto l'altra)
@@ -435,15 +447,24 @@ function moveChord(L, li, o, e, toLi, at, touch) {
     let b = 0; while (b < v.length - a && v[v.length - 1 - b] === next[next.length - 1 - b]) b++;
     const repl = next.slice(a, next.length - b);
     let ok = false;
-    if (!touch) {   // sul computer: così Ctrl+Z annulla lo spostamento
-        try { ta.focus({ preventScroll: true }); ta.setSelectionRange(a, v.length - b); ok = document.execCommand("insertText", false, repl); } catch (err) { ok = false; }
+    const shown = visible(ta);
+    if (!touch && shown) {   // sul computer: così Ctrl+Z annulla lo spostamento
+        try {
+            ta.focus({ preventScroll: true });
+            if (document.activeElement === ta) { ta.setSelectionRange(a, v.length - b); ok = document.execCommand("insertText", false, repl); }
+        } catch (err) { ok = false; }
         if (ok && ta.value !== next) ok = false;
     }
     if (!ok) {
         ta.value = next;
         ta.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    if (!touch) { try { ta.setSelectionRange(ins + token.length, ins + token.length); } catch (err) { /* niente */ } }
+    if (!shown) {   // testo nascosto: lo spostamento si annulla col tasto "Annulla"
+        (L.undo ||= []).push({ before: v, after: ta.value });
+        if (L.undo.length > 100) L.undo.shift();
+        document.dispatchEvent(new CustomEvent("chordmoved", { detail: { id: ta.id } }));
+    }
+    if (!touch && shown) { try { ta.setSelectionRange(ins + token.length, ins + token.length); } catch (err) { /* niente */ } }
     // l'accordo spostato lampeggia
     requestAnimationFrame(() => requestAnimationFrame(() => {
         const nl = L.pv.querySelector(`:scope > [data-line="${toLi}"]`);
@@ -459,7 +480,7 @@ document.addEventListener("pointerdown", (e) => {
     const el = e.target && e.target.closest ? e.target.closest(".chord-span[data-o][data-e]") : null;
     const pv = el && el.closest("[data-src-linked]");
     const L = pv && links.find(x => x.pv === pv);
-    if (!L || !visible(L.ta)) return;
+    if (!L || !(visible(L.ta) || L.ta.dataset.dragHidden === "1")) return;
     const lineEl = el.closest("[data-line]");
     if (!lineEl) return;
     const r = el.getBoundingClientRect();
@@ -494,6 +515,30 @@ document.addEventListener("pointermove", (e) => {
 document.addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.id) endDrag(true, e.clientX, e.clientY); }, true);
 document.addEventListener("pointercancel", (e) => { if (drag && e.pointerId === drag.id) endDrag(false); }, true);
 window.addEventListener("keydown", (e) => { if (drag && drag.started && e.key === "Escape") { e.preventDefault(); endDrag(false); } }, true);
+
+// Annulla gli spostamenti fatti col testo nascosto (solo se nel frattempo il testo non è cambiato in altro modo)
+const undoFor = (id) => {
+    const L = links.find(x => x.ta.id === id);
+    if (!L || !L.undo) return null;
+    while (L.undo.length && L.undo[L.undo.length - 1].after !== L.ta.value) L.undo.length = 0;
+    return L;
+};
+window.chordUndoCount = (id) => { const L = undoFor(id); return L ? L.undo.length : 0; };
+window.undoChordMove = (id) => {
+    const L = undoFor(id);
+    if (!L || !L.undo.length) return 0;
+    L.ta.value = L.undo.pop().before;
+    L.ta.dispatchEvent(new Event("input", { bubbles: true }));
+    document.dispatchEvent(new CustomEvent("chordmoved", { detail: { id } }));
+    return L.undo.length;
+};
+window.addEventListener("keydown", (e) => {   // Ctrl+Z quando il testo è nascosto
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+    const a = document.activeElement;
+    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return;
+    const L = links.find(x => x.ta.dataset.dragHidden === "1" && !visible(x.ta) && visible(x.pv));
+    if (L && window.chordUndoCount(L.ta.id)) { e.preventDefault(); window.undoChordMove(L.ta.id); }
+});
 
 function start() {
     PAIRS.forEach(([t, p]) => {

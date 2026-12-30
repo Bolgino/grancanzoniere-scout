@@ -8,7 +8,7 @@ import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
-import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP } from "./backup-auto.js";
+import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP, backupDue, isDenied, errorText, pruneBackups, backupRunning } from "./backup-auto.js";
 import "./guide.js";         // il punto di domanda: guida dell'app
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions, pianoChordSvg } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
@@ -359,6 +359,7 @@ enableMultiTabIndexedDbPersistence(db)
           // novità dall'ultima volta (dopo che la pagina si è sistemata; per i capi anche le loro)
           setTimeout(() => { if (window.checkNews) window.checkNews(!!isAdmin); }, 1500);
           if (isAdmin) setTimeout(runAutoBackup, 6000);   // backup settimanale (se non è già stato provato)
+          applyPreviewOnly();   // "Solo accordi sopra" vale solo per i capi
           // --------------------------------------
           
           const btnLogin = document.getElementById('btnLoginBtn');
@@ -398,7 +399,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); watchReportFlags(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
       });
   });
 window.loadData = loadData;
@@ -444,7 +445,7 @@ const sinceLastVisit = (() => {   // (localStorage diretto: qui lsGet non è anc
 })();
 const newSince = sinceLastVisit || (Date.now() - 7 * 86400000);
 const isNewSong = (s) => addedTime(s) > newSince;
-let recentExpanded = false;
+let recentExpanded = false, recentOpen = false;   // "Ultime aggiunte": chiuse finché non si tocca il tasto
 function renderRecentSongs() {
     const box = document.getElementById("recentSection");
     if (!box) return;
@@ -452,15 +453,23 @@ function renderRecentSongs() {
     const list = allSongs.filter(s => addedTime(s) > from).sort((a, b) => addedTime(b) - addedTime(a));
     if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
     const shown = recentExpanded ? list : list.slice(0, RECENT_MAX);
+    const nNew = list.filter(isNewSong).length;
     box.hidden = false;
-    box.innerHTML = `<h5 class="recent-title"><i class="bi bi-stars"></i> Ultime aggiunte</h5>
-        <div class="list-group shadow-sm">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
+    // chiuse finché non le apri (tasto): non ingombrano la pagina iniziale
+    const toggle = `<button type="button" class="recent-toggle${recentOpen ? " open" : ""}" onclick="window.toggleRecentOpen()" aria-expanded="${recentOpen}">
+        <i class="bi bi-stars"></i><span>Ultime aggiunte</span>
+        ${nNew ? `<span class="new-badge">${nNew} ${nNew === 1 ? "nuova" : "nuove"}</span>` : `<span class="recent-count">${list.length}</span>`}
+        <i class="bi bi-chevron-down recent-chev"></i></button>`;
+    if (!recentOpen) { box.innerHTML = toggle; return; }
+    box.innerHTML = `${toggle}
+        <div class="list-group shadow-sm mt-2">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
             <div class="text-truncate"><strong>${escapeHtml(s.title)}</strong>${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}
                 <div class="small text-muted text-truncate">${escapeHtml([s.author, s.category].filter(Boolean).join(" · "))}</div></div>
             <small class="text-muted text-nowrap">${agoText(addedTime(s))}</small></button>`).join("")}</div>
         ${list.length > RECENT_MAX ? `<button type="button" class="recent-more" onclick="window.toggleRecentSongs()">${recentExpanded ? "Mostra meno" : `Mostra tutte (${list.length})`}</button>` : ""}`;
 }
 window.toggleRecentSongs = () => { recentExpanded = !recentExpanded; renderRecentSongs(); };
+window.toggleRecentOpen = () => { recentOpen = !recentOpen; if (!recentOpen) recentExpanded = false; renderRecentSongs(); };
 // avviso all'apertura: canzoni nuove dall'ultima volta
 function notifyNewSongsSinceLastVisit() {
     if (!sinceLastVisit) return;
@@ -471,6 +480,7 @@ function notifyNewSongsSinceLastVisit() {
         { duration: 9000, actions: [{ label: list.length === 1 ? "Apri" : "Vedi", onClick: () => {
             if (list.length === 1) return window.openEditor(list[0].id);
             if (!document.getElementById("view-dashboard").classList.contains("active")) window.goHome();
+            recentOpen = true; renderRecentSongs();
             setTimeout(() => { const b = document.getElementById("recentSection"); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
         } }] });
 }
@@ -698,28 +708,27 @@ window.renderDashboard = () => {
                 let adminStatsHtml = "";
                 
                 if (isAdmin) {
+                    // pallini: verde = a posto, giallo = senza accordi, rosso = segnalata (vedi songDot)
                     let countGreen = 0;  
-                    let countOrange = 0; 
+                    let countYellow = 0; 
                     let countRed = 0;    
                     
                     sectionSongs.forEach(s => {
-                        const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-                        const hasChords = s.lyrics && s.lyrics.includes("[");
-                        
-                        if (hasLyrics && hasChords) countGreen++;
-                        else if (hasLyrics) countOrange++;
-                        else countRed++;
+                        const st = songStatus(s);
+                        if (st === "red") countRed++;
+                        else if (st === "yellow") countYellow++;
+                        else countGreen++;
                     });
                     
                     adminStatsHtml = `
                         <div class="mt-2 d-flex justify-content-center gap-3 small border-top border-secondary pt-2">
-                            <span title="Complete" class="text-white-50 d-flex align-items-center">
+                            <span title="Nessuna segnalazione" class="text-white-50 d-flex align-items-center">
                                 <span class="status-dot status-green m-0 me-1"></span>${countGreen}
                             </span>
-                            <span title="Solo Testo (Mancano accordi)" class="text-white-50 d-flex align-items-center">
-                                <span class="status-dot status-orange m-0 me-1"></span>${countOrange}
+                            <span title="Senza accordi" class="text-white-50 d-flex align-items-center">
+                                <span class="status-dot status-yellow m-0 me-1"></span>${countYellow}
                             </span>
-                            <span title="Vuote (Da compilare)" class="text-white-50 d-flex align-items-center">
+                            <span title="Segnalate" class="text-white-50 d-flex align-items-center">
                                 <span class="status-dot status-red m-0 me-1"></span>${countRed}
                             </span>
                         </div>
@@ -847,19 +856,8 @@ window.performGlobalSearch = () => {
     let htmlContent = (filtersActive() ? `<div class="col-12 filters-summary">${filtersSummary(allRes.length)}</div>` : "") + (res.length ? res.map(({ s, m }) => {
         let badgeHtml = "";
         
-        // LOGICA BOLLINI ADMIN
-        if (isAdmin) {
-            const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-            const hasChords = s.lyrics && s.lyrics.includes("[");
-            
-            if (hasLyrics && hasChords) {
-                badgeHtml = `<span class="status-dot status-green" title="Completo"></span>`;
-            } else if (hasLyrics) {
-                badgeHtml = `<span class="status-dot status-orange" title="Solo Testo"></span>`;
-            } else {
-                badgeHtml = `<span class="status-dot status-red" title="Vuoto"></span>`;
-            }
-        }
+        // PALLINO (solo capi): verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
+        badgeHtml = songDot(s);
 
         // LOGICA BOLLINO TONALITÀ
         let transBadge = "";
@@ -951,13 +949,7 @@ window.renderList = (songs, isAppending = false) => {
     songsToShow.forEach(s => {
         let badgeHtml = "";
         
-        if (isAdmin) {
-            const hasLyrics = s.lyrics && s.lyrics.trim().length > 5;
-            const hasChords = s.lyrics && s.lyrics.includes("[");
-            if (hasLyrics && hasChords) badgeHtml = `<span class="status-dot status-green" title="Completo"></span>`;
-            else if (hasLyrics) badgeHtml = `<span class="status-dot status-orange" title="Solo Testo"></span>`;
-            else badgeHtml = `<span class="status-dot status-red" title="Vuoto"></span>`;
-        }
+        badgeHtml = songDot(s);   // solo capi: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
 
         let transBadge = "";
         if (s.savedTranspose && s.savedTranspose !== 0) {
@@ -2241,6 +2233,38 @@ window.goBackToList = () => {
 window.changeTone=(d)=>{currentTranspose+=d;document.getElementById("toneDisplay").innerText=currentTranspose>0?"+"+currentTranspose:String(currentTranspose);window.renderPreview();};
 window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSize+d));window.renderPreview();};
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
+// --- SOLO ACCORDI SOPRA (capi, editor) -------------------------------------------------------------------
+// Nasconde il testo con le [ ] e lascia l'anteprima larga: si sistemano le canzoni trascinando gli accordi
+// (editor-sync.js). La scelta resta su questo telefono. Doppio tocco sull'anteprima: torna il testo con le [ ].
+let previewOnly = (() => { try { return localStorage.getItem("editorPreviewOnly") === "1"; } catch (e) { return false; } })();
+function updateChordUndo() {
+    const b = document.getElementById("btnChordUndo");
+    if (b) b.disabled = !(window.chordUndoCount && window.chordUndoCount("lyricsEditor"));
+}
+function applyPreviewOnly() {
+    const on = previewOnly && !!isAdmin;   // solo per i capi (sullo stesso telefono può entrare anche chi non lo è)
+    document.body.classList.toggle("editor-preview-only", on);
+    const ta = document.getElementById("lyricsEditor");
+    if (ta) { if (on) ta.dataset.dragHidden = "1"; else delete ta.dataset.dragHidden; }
+    window.dispatchEvent(new Event("resize"));   // editor-sync.js ricontrolla testo e anteprima
+    const b = document.getElementById("btnPreviewOnly");
+    if (b) {
+        b.classList.toggle("active", previewOnly);
+        b.innerHTML = previewOnly ? '<i class="bi bi-code-square"></i> <span>Mostra le [ ]</span>' : '<i class="bi bi-eye"></i> <span>Solo accordi sopra</span>';
+        b.title = previewOnly ? "Mostra di nuovo il testo con gli accordi tra [ ]" : "Mostra solo il testo con gli accordi sopra: trascina gli accordi per spostarli";
+    }
+    updateChordUndo();
+}
+window.togglePreviewOnly = () => {
+    previewOnly = !previewOnly;
+    try { localStorage.setItem("editorPreviewOnly", previewOnly ? "1" : "0"); } catch (e) { /* niente */ }
+    applyPreviewOnly();
+};
+window.exitPreviewOnly = () => { if (previewOnly) window.togglePreviewOnly(); };
+window.undoChordMoveBtn = () => { if (window.undoChordMove) window.undoChordMove("lyricsEditor"); updateChordUndo(); };
+document.addEventListener("chordmoved", updateChordUndo);
+document.getElementById("lyricsEditor")?.addEventListener("input", () => setTimeout(updateChordUndo, 0));
+applyPreviewOnly();
 window.toggleFavorite=()=>{if(favorites.includes(currentSongId))favorites=favorites.filter(id=>id!==currentSongId);else{favorites.push(currentSongId);showToast("Aggiunta ai preferiti",'success');}localStorage.setItem('scoutFavorites',JSON.stringify(favorites));updateFavIcon();};
 function updateFavIcon(){document.getElementById('favIcon').className=favorites.includes(currentSongId)?"bi bi-star-fill":"bi bi-star";}
 window.processTxtImport = () => {
@@ -4152,7 +4176,7 @@ window.openSongDoctorView = () => {
 };
 
 // --- BACKUP AUTOMATICI (in Controllo canzoni) ----------------------------------------------------------
-let backupList = [];
+let backupList = [], boxAutoTried = false;
 async function renderBackupBox() {
     const box = document.getElementById("doctorBackups");
     if (!box) return;
@@ -4164,16 +4188,24 @@ async function renderBackupBox() {
     box.innerHTML = `<div class="backup-box">${head}<div class="backup-rows small text-white-50">Carico...</div></div>`;
     try {
         backupList = await listBackups();
+        // il database ora lo permette e l'ultimo è vecchio (o non c'è): lo faccio subito, senza aspettare la prossima apertura
+        if (isAdmin && backupDue(backupList[0]) && allSongs.length && !backupRunning() && !boxAutoTried) {
+            boxAutoTried = true;
+            box.querySelector(".backup-rows").innerHTML = `<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2"></span>Faccio il backup...</div>`;
+            const b = await maybeAutoBackup(() => allSongs, () => allSections);
+            if (b) notify(`Backup del canzoniere fatto (${b.count} canzoni).`, "success");
+            return renderBackupBox();
+        }
         const rows = backupList.map(b => `<div class="backup-row">
             <div><b>${escapeHtml(fmtDate(b.at))}</b><div class="small text-white-50">${b.count} canzoni · ${b.auto ? "automatico" : "fatto a mano"}</div></div>
             <div class="d-flex gap-1 ms-auto">
                 <button type="button" class="btn btn-sm btn-outline-light" onclick="window.downloadAutoBackup('${b.id}')" title="Scarica il file"><i class="bi bi-download"></i></button>
                 <button type="button" class="btn btn-sm btn-outline-warning" onclick="window.restoreAutoBackup('${b.id}')" title="Rimetti i testi di questo backup"><i class="bi bi-arrow-counterclockwise"></i></button>
             </div></div>`).join("");
-        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: il primo si fa da solo all\'apertura, oppure con "Fai adesso".</div>'}</div>`;
+        const err = backupState.error && !rows ? `<div class="small text-danger mt-1">Ultimo tentativo non riuscito: ${escapeHtml(backupState.error)}</div>` : "";
+        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: tocca "Fai adesso".</div>'}${err}</div>`;
     } catch (e) {
-        const denied = /permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`);
-        box.querySelector(".backup-rows").outerHTML = denied ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(e.message || String(e))}</div>`;
+        box.querySelector(".backup-rows").outerHTML = isDenied(e) ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(errorText(e))}</div>`;
     }
 }
 window.copyBackupRules = () => copyText(BACKUP_RULES).then(() => notify("Regola copiata: incollala nelle regole di Firestore", "success"));
@@ -4182,10 +4214,13 @@ window.backupNow = async () => {
     document.getElementById("loadingOverlay").style.display = "flex";
     try {
         const b = await makeBackup(allSongs, allSections, false);
+        backupState.error = "";
         notify(`Backup fatto: ${b.count} canzoni.`, "success");
+        pruneBackups().catch(() => {});
     } catch (e) {
-        if (/permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`)) notify("Il database non permette ancora di salvare i backup: guarda la regola in Controllo canzoni.", "warning", { duration: 8000 });
-        else notify("Backup non riuscito: " + e.message, "danger");
+        backupState.error = errorText(e);
+        if (isDenied(e)) notify("Il database non permette ancora di salvare i backup: controlla la regola in Firebase (Firestore → Regole) e che sia pubblicata.", "warning", { duration: 9000 });
+        else notify("Backup non riuscito: " + errorText(e), "danger", { duration: 9000 });
     } finally {
         document.getElementById("loadingOverlay").style.display = "none";
         renderBackupBox();
@@ -5615,6 +5650,63 @@ let allReports = [], reportsBlocked = false;
 const reportsFor = (id) => allReports.filter(r => r.songId === id);
 const isPermissionError = (err) => /permission/i.test(`${(err && err.code) || ""} ${(err && err.message) || ""}`);
 
+// --- SEGNALAZIONI VISTE DA TUTTI (pallino rosso e avviso nella canzone) -----------------------------------
+// Le segnalazioni vere le leggono solo i capi (regole di Firestore). Per far sapere a tutti quali canzoni sono
+// segnalate e perché, c'è un riassunto in stats/_segnalazioni (stats si legge e si scrive da tutti):
+// { songs: { idCanzone: { chiave: { type, note, at } } } }. Chi segnala aggiunge la sua riga, il capo la toglie
+// quando la segna risolta; ogni volta che un capo carica le segnalazioni il riassunto si rimette in pari.
+const flagsRef = () => doc(db, "stats", "_segnalazioni");
+let reportFlags = {}, reportsLoadedAt = 0;
+const flagList = (id) => Object.entries(reportFlags[id] || {}).map(([key, f]) => ({ key, ...f })).sort((a, b) => (b.at || 0) - (a.at || 0));
+// segnalazioni aperte di una canzone: per i capi quelle vere, per gli altri il riassunto
+const openReportsOf = (id) => isAdmin && reportsLoadedAt && !reportsBlocked ? reportsFor(id) : flagList(id);
+function songStatus(s) {
+    if (openReportsOf(s.id).length) return "red";
+    if (!(s.lyrics && s.lyrics.includes("["))) return "yellow";
+    return "green";
+}
+function songDot(s) {
+    if (!isAdmin) return "";   // i pallini li vedono solo i capi (gli altri vedono l'avviso dentro la canzone)
+    const st = songStatus(s), n = st === "red" ? openReportsOf(s.id).length : 0;
+    const title = st === "red" ? (n === 1 ? "1 segnalazione" : `${n} segnalazioni`) : st === "yellow" ? "Senza accordi" : "Nessuna segnalazione";
+    return `<span class="status-dot status-${st}" title="${title}"></span>`;
+}
+let flagsWatch = null;
+function watchReportFlags() {
+    if (flagsWatch) return;
+    flagsWatch = onSnapshot(flagsRef(), (snap) => {
+        const d = snap.exists() ? snap.data() : null;
+        reportFlags = (d && d.songs) || {};
+        refreshFlagViews();
+    }, (err) => { console.warn("Riassunto segnalazioni non letto:", err); flagsWatch = null; });
+}
+function refreshFlagViews() {
+    const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
+    if (active("view-list") && currentCategory) {
+        const shown = currentRenderLimit, y = window.scrollY;
+        window.filterSectionList();
+        while (currentRenderLimit < shown && currentRenderLimit < currentRenderList.length) window.loadMoreSongs();
+        window.scrollTo(0, y);
+    }
+    if (active("view-editor") && currentSongId) renderEditorReports(allSongs.find(x => x.id === currentSongId));
+    if (active("view-dashboard") && isAdmin && typeof window.renderDashboard === "function") window.renderDashboard();
+}
+// (solo capi) rimette il riassunto uguale alle segnalazioni vere
+async function syncReportFlags() {
+    if (!isAdmin || reportsBlocked || !reportsLoadedAt) return;
+    const want = {};
+    allReports.forEach(r => { if (r.songId) (want[r.songId] ||= {})[r.flag || r.id] = { type: r.type || "", note: String(r.note || "").slice(0, 300), at: r.at || 0 }; });
+    const patch = {}; let n = 0;
+    const put = (id, key, v) => { (patch[id] ||= {})[key] = v; n++; };
+    Object.entries(want).forEach(([id, m]) => Object.entries(m).forEach(([k, v]) => { if (!(reportFlags[id] && reportFlags[id][k])) put(id, k, v); }));
+    // tolgo quelle risolte (non quelle arrivate dopo che ho caricato le segnalazioni)
+    Object.entries(reportFlags).forEach(([id, m]) => Object.entries(m || {}).forEach(([k, f]) => {
+        if (!(want[id] && want[id][k]) && (f && f.at || 0) < reportsLoadedAt - 10 * 60000) put(id, k, deleteField());
+    }));
+    if (!n) return;
+    try { await setDoc(flagsRef(), { songs: patch }, { merge: true }); } catch (e) { console.warn("Riassunto segnalazioni non aggiornato:", e); }
+}
+
 // Canzone e tonalità che la persona sta guardando adesso (editor o modalità esibizione)
 function reportContext(songId) {
     if (perform && (!songId || songId === perform.list[perform.index].id)) {
@@ -5653,8 +5745,11 @@ window.openReportSheet = (prefill = {}) => {
         const data = { songId: s.id, title: s.title || "", author: s.author || "", category: s.category || "", type,
                        note: note.value.trim().slice(0, 1000), name: name.value.trim().slice(0, 60),
                        trans: ctxR.trans || 0, capo: ctxR.capo || 0, at: Date.now(), device: deviceId };
+        data.flag = "r" + data.at + Math.floor(Math.random() * 10000);   // la sua riga nel riassunto per tutti
         lsSet('reportName', data.name);
         const sending = addDoc(collection(db, "reports"), data);
+        setDoc(flagsRef(), { songs: { [s.id]: { [data.flag]: { type, note: data.note.slice(0, 300), at: data.at } } } }, { merge: true })
+            .catch(e => console.warn("Riassunto segnalazioni non aggiornato:", e));
         notifySuperadmin({ tipo: "segnalazione", canzone: data.title, autoreCanzone: data.author, categoria: data.category, da: data.name || "anonimo",
             dettagli: [REPORT_LABEL[type] || type, data.note, data.trans ? `la vedeva con il tono ${signed(data.trans)}` : "", data.capo ? `capotasto ${data.capo}` : ""].filter(Boolean).join(" · "),
             link: appLink("canzone=" + encodeURIComponent(s.id)) });
@@ -5690,11 +5785,14 @@ function reportSendError(err) {
 async function loadReports() {
     if (!isAdmin) return;
     try {
+        const t0 = Date.now();
         const snap = await getDocs(collection(db, "reports"));
         allReports = [];
         snap.forEach(d => allReports.push({ id: d.id, ...d.data() }));
         allReports.sort((a, b) => (b.at || 0) - (a.at || 0));
         reportsBlocked = false;
+        reportsLoadedAt = t0;
+        setTimeout(syncReportFlags, 1500);   // pallini e avvisi per tutti
     } catch (err) {
         allReports = [];
         reportsBlocked = isPermissionError(err);
@@ -5710,6 +5808,7 @@ function refreshReportsUi() {
     const view = document.querySelector(".view-screen.active");
     if (view && view.id === "view-reports") renderReportsView();
     if (view && view.id === "view-editor") renderEditorReports(allSongs.find(x => x.id === currentSongId));
+    if (view && (view.id === "view-list" || view.id === "view-dashboard")) refreshFlagViews();   // pallini
 }
 
 function reportMeta(r) {
@@ -5755,6 +5854,14 @@ function renderReportsView() {
 function renderEditorReports(s) {
     const box = document.getElementById("editorReports");
     if (!box) return;
+    if (!isAdmin) {   // chi non è capo: avviso che la canzone è stata segnalata e perché
+        const fl = s ? flagList(s.id) : [];
+        box.innerHTML = fl.length ? `<div class="song-warning"><i class="bi bi-exclamation-triangle-fill"></i><div>
+            <b>Attenzione: questa canzone ha ricevuto ${fl.length === 1 ? "una segnalazione" : `${fl.length} segnalazioni`}</b>
+            ${fl.map(r => `<div class="song-warning-item">per <b>${escapeHtml(REPORT_LABEL[r.type] || r.type || "un errore")}</b>${r.note ? `: «${escapeHtml(r.note)}»` : ""}</div>`).join("")}
+            <div class="small opacity-75 mt-1">I capi la stanno controllando: intanto potrebbe avere degli errori.</div></div></div>` : "";
+        return;
+    }
     const list = isAdmin && s ? reportsFor(s.id) : [];
     if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="editor-reports"><div class="d-flex align-items-center gap-2 mb-1"><i class="bi bi-flag-fill"></i><b>${list.length === 1 ? "1 segnalazione" : `${list.length} segnalazioni`}</b>
@@ -5770,11 +5877,16 @@ async function resolveReports(ids) {
     refreshReportsUi();
     try {
         await Promise.all(gone.map(r => deleteDoc(doc(db, "reports", r.id))));
+        // via dal riassunto per tutti (pallino rosso e avviso nella canzone)
+        const off = {};
+        gone.forEach(r => { if (r.songId) (off[r.songId] ||= {})[r.flag || r.id] = deleteField(); });
+        if (Object.keys(off).length) setDoc(flagsRef(), { songs: off }, { merge: true }).catch(e => console.warn("Riassunto segnalazioni non aggiornato:", e));
         notify(gone.length === 1 ? "Segnalazione risolta" : `${gone.length} segnalazioni risolte`, "success", { duration: 5000, actions: [{ label: "Annulla", primary: false, onClick: async () => {
             try {
                 for (const r of gone) { const { id, ...data } = r; const ref = await addDoc(collection(db, "reports"), data); allReports.push({ id: ref.id, ...data }); }
                 allReports.sort((a, b) => (b.at || 0) - (a.at || 0));
                 refreshReportsUi();
+                syncReportFlags();
             } catch (err) { notify("Non riesco ad annullare: " + err.message, "danger"); }
         } }] });
     } catch (err) {
