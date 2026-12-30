@@ -18,7 +18,7 @@ const TOPICS = [
             <li>${k("bi-funnel", "Momento e branca")} filtra per etichetta (Messa, fuoco, strada, L/C, E/G, R/S...); ${k("bi-star-fill")} mostra solo i tuoi preferiti.</li>
             <li>Oppure tocca una <b>sezione</b> e cerca dentro con <i>Filtra in questa sezione</i>.</li>
             <li>In alto ${k("bi-music-note-beamed", "123")} è il numero di canzoni del canzoniere.</li>
-            <li><b>Ultime aggiunte</b> (pagina iniziale): le canzoni messe da poco. Quelle arrivate dall'ultima volta che hai aperto l'app hanno ${k("", "Nuova")}, anche nell'elenco. Se un capo aggiunge una canzone mentre l'app è aperta compare un avviso con ${k("", "Apri")}.</li>
+            <li>${k("bi-stars", "Ultime aggiunte")} (pagina iniziale): tocca il tasto per vedere le canzoni messe da poco, ritoccalo per chiuderle. Sul tasto c'è quante sono nuove: quelle arrivate dall'ultima volta che hai aperto l'app hanno ${k("", "Nuova")}, anche nell'elenco. Se un capo aggiunge una canzone mentre l'app è aperta compare un avviso con ${k("", "Apri")}.</li>
         </ul>`,
     },
     {

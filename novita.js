@@ -9,10 +9,14 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 26;
+export const APP_VERSION = 27;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 27, date: "30 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-stars", title: "Ultime aggiunte in un tasto", text: "Nella pagina iniziale le ultime aggiunte stanno chiuse: tocca il tasto per vederle. Sul tasto c'è quante sono nuove.", guide: "cercare" },
+        { who: "capi", icon: "bi-shield-check", title: "Backup: parte subito", text: "Appena il database lo permette il backup si fa da solo (aprendo l'app o Controllo canzoni), senza aspettare il giorno dopo. Se qualcosa non va, in Controllo canzoni c'è scritto l'errore.", guide: "controllo" },
+    ] },
     { v: 26, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-grip-vertical", title: "Scalette: trascina e duplica", text: "Tieni premuta la maniglia a sinistra di una canzone e trascinala per cambiare l'ordine. Con \"Duplica\" fai una copia di una scaletta per partire da una vecchia.", guide: "scalette" },
         { who: "tutti", icon: "bi-stars", title: "Ultime aggiunte", text: "Nella pagina iniziale ci sono le canzoni aggiunte da poco: quelle arrivate dall'ultima volta hanno \"Nuova\". Se un capo ne aggiunge una mentre l'app è aperta, ti avvisa.", guide: "cercare" },

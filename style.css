@@ -1441,6 +1441,13 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .recent-title { color: #fff; font-weight: 700; margin-bottom: 10px; }
 .recent-title .bi { color: #ffc107 !important; }
 .new-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: #ffc107; color: #1b1300 !important; }
+.recent-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 14px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(21, 29, 49, 0.7); color: #dfe6f5; font-weight: 600; text-align: left; }
+.recent-toggle:hover { background: rgba(30, 40, 66, 0.85); }
+.recent-toggle .bi-stars { color: #ffc107 !important; }
+.recent-toggle .recent-count { font-size: .78rem; color: #8b95ab; font-weight: 500; }
+.recent-toggle .recent-chev { margin-left: auto; transition: transform .2s ease; color: #8b95ab !important; }
+.recent-toggle.open .recent-chev { transform: rotate(180deg); }
 .recent-more { background: none; border: 0; color: #6ea8fe; font-weight: 600; font-size: .9rem; padding: 8px 4px 0; }
 
 /* Pianoforte nel diagramma degli accordi */

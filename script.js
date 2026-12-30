@@ -8,7 +8,7 @@ import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
-import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP } from "./backup-auto.js";
+import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP, backupDue, isDenied, errorText, pruneBackups, backupRunning } from "./backup-auto.js";
 import "./guide.js";         // il punto di domanda: guida dell'app
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions, pianoChordSvg } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
@@ -444,7 +444,7 @@ const sinceLastVisit = (() => {   // (localStorage diretto: qui lsGet non è anc
 })();
 const newSince = sinceLastVisit || (Date.now() - 7 * 86400000);
 const isNewSong = (s) => addedTime(s) > newSince;
-let recentExpanded = false;
+let recentExpanded = false, recentOpen = false;   // "Ultime aggiunte": chiuse finché non si tocca il tasto
 function renderRecentSongs() {
     const box = document.getElementById("recentSection");
     if (!box) return;
@@ -452,15 +452,23 @@ function renderRecentSongs() {
     const list = allSongs.filter(s => addedTime(s) > from).sort((a, b) => addedTime(b) - addedTime(a));
     if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
     const shown = recentExpanded ? list : list.slice(0, RECENT_MAX);
+    const nNew = list.filter(isNewSong).length;
     box.hidden = false;
-    box.innerHTML = `<h5 class="recent-title"><i class="bi bi-stars"></i> Ultime aggiunte</h5>
-        <div class="list-group shadow-sm">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
+    // chiuse finché non le apri (tasto): non ingombrano la pagina iniziale
+    const toggle = `<button type="button" class="recent-toggle${recentOpen ? " open" : ""}" onclick="window.toggleRecentOpen()" aria-expanded="${recentOpen}">
+        <i class="bi bi-stars"></i><span>Ultime aggiunte</span>
+        ${nNew ? `<span class="new-badge">${nNew} ${nNew === 1 ? "nuova" : "nuove"}</span>` : `<span class="recent-count">${list.length}</span>`}
+        <i class="bi bi-chevron-down recent-chev"></i></button>`;
+    if (!recentOpen) { box.innerHTML = toggle; return; }
+    box.innerHTML = `${toggle}
+        <div class="list-group shadow-sm mt-2">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
             <div class="text-truncate"><strong>${escapeHtml(s.title)}</strong>${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}
                 <div class="small text-muted text-truncate">${escapeHtml([s.author, s.category].filter(Boolean).join(" · "))}</div></div>
             <small class="text-muted text-nowrap">${agoText(addedTime(s))}</small></button>`).join("")}</div>
         ${list.length > RECENT_MAX ? `<button type="button" class="recent-more" onclick="window.toggleRecentSongs()">${recentExpanded ? "Mostra meno" : `Mostra tutte (${list.length})`}</button>` : ""}`;
 }
 window.toggleRecentSongs = () => { recentExpanded = !recentExpanded; renderRecentSongs(); };
+window.toggleRecentOpen = () => { recentOpen = !recentOpen; if (!recentOpen) recentExpanded = false; renderRecentSongs(); };
 // avviso all'apertura: canzoni nuove dall'ultima volta
 function notifyNewSongsSinceLastVisit() {
     if (!sinceLastVisit) return;
@@ -471,6 +479,7 @@ function notifyNewSongsSinceLastVisit() {
         { duration: 9000, actions: [{ label: list.length === 1 ? "Apri" : "Vedi", onClick: () => {
             if (list.length === 1) return window.openEditor(list[0].id);
             if (!document.getElementById("view-dashboard").classList.contains("active")) window.goHome();
+            recentOpen = true; renderRecentSongs();
             setTimeout(() => { const b = document.getElementById("recentSection"); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
         } }] });
 }
@@ -4152,7 +4161,7 @@ window.openSongDoctorView = () => {
 };
 
 // --- BACKUP AUTOMATICI (in Controllo canzoni) ----------------------------------------------------------
-let backupList = [];
+let backupList = [], boxAutoTried = false;
 async function renderBackupBox() {
     const box = document.getElementById("doctorBackups");
     if (!box) return;
@@ -4164,16 +4173,24 @@ async function renderBackupBox() {
     box.innerHTML = `<div class="backup-box">${head}<div class="backup-rows small text-white-50">Carico...</div></div>`;
     try {
         backupList = await listBackups();
+        // il database ora lo permette e l'ultimo è vecchio (o non c'è): lo faccio subito, senza aspettare la prossima apertura
+        if (isAdmin && backupDue(backupList[0]) && allSongs.length && !backupRunning() && !boxAutoTried) {
+            boxAutoTried = true;
+            box.querySelector(".backup-rows").innerHTML = `<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2"></span>Faccio il backup...</div>`;
+            const b = await maybeAutoBackup(() => allSongs, () => allSections);
+            if (b) notify(`Backup del canzoniere fatto (${b.count} canzoni).`, "success");
+            return renderBackupBox();
+        }
         const rows = backupList.map(b => `<div class="backup-row">
             <div><b>${escapeHtml(fmtDate(b.at))}</b><div class="small text-white-50">${b.count} canzoni · ${b.auto ? "automatico" : "fatto a mano"}</div></div>
             <div class="d-flex gap-1 ms-auto">
                 <button type="button" class="btn btn-sm btn-outline-light" onclick="window.downloadAutoBackup('${b.id}')" title="Scarica il file"><i class="bi bi-download"></i></button>
                 <button type="button" class="btn btn-sm btn-outline-warning" onclick="window.restoreAutoBackup('${b.id}')" title="Rimetti i testi di questo backup"><i class="bi bi-arrow-counterclockwise"></i></button>
             </div></div>`).join("");
-        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: il primo si fa da solo all\'apertura, oppure con "Fai adesso".</div>'}</div>`;
+        const err = backupState.error && !rows ? `<div class="small text-danger mt-1">Ultimo tentativo non riuscito: ${escapeHtml(backupState.error)}</div>` : "";
+        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: tocca "Fai adesso".</div>'}${err}</div>`;
     } catch (e) {
-        const denied = /permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`);
-        box.querySelector(".backup-rows").outerHTML = denied ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(e.message || String(e))}</div>`;
+        box.querySelector(".backup-rows").outerHTML = isDenied(e) ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(errorText(e))}</div>`;
     }
 }
 window.copyBackupRules = () => copyText(BACKUP_RULES).then(() => notify("Regola copiata: incollala nelle regole di Firestore", "success"));
@@ -4182,10 +4199,13 @@ window.backupNow = async () => {
     document.getElementById("loadingOverlay").style.display = "flex";
     try {
         const b = await makeBackup(allSongs, allSections, false);
+        backupState.error = "";
         notify(`Backup fatto: ${b.count} canzoni.`, "success");
+        pruneBackups().catch(() => {});
     } catch (e) {
-        if (/permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`)) notify("Il database non permette ancora di salvare i backup: guarda la regola in Controllo canzoni.", "warning", { duration: 8000 });
-        else notify("Backup non riuscito: " + e.message, "danger");
+        backupState.error = errorText(e);
+        if (isDenied(e)) notify("Il database non permette ancora di salvare i backup: controlla la regola in Firebase (Firestore → Regole) e che sia pubblicata.", "warning", { duration: 9000 });
+        else notify("Backup non riuscito: " + errorText(e), "danger", { duration: 9000 });
     } finally {
         document.getElementById("loadingOverlay").style.display = "none";
         renderBackupBox();
