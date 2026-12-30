@@ -1430,3 +1430,9 @@ body.src-dragging, body.src-dragging * { cursor: grabbing !important; user-selec
 .news-how { background: none; border: 0; padding: 4px 0 0; color: #6ea8fe; font-weight: 600; font-size: .88rem; }
 .news-how .bi { color: #6ea8fe !important; }
 .news-actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); display: flex; justify-content: flex-end; gap: 8px; margin: 12px -18px 0; padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); background: #0e1322; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+
+/* Scaletta: maniglia per trascinare le canzoni */
+.sl-handle { align-items: center; justify-content: center; width: 26px; margin: -2px 6px 0 -6px; align-self: stretch; color: #7d889f; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sl-handle .bi { color: #7d889f !important; font-size: 1.15rem; }
+.list-group-item.sl-dragging { position: relative; z-index: 5; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(110, 168, 254, 0.6) !important; transform: scale(1.02); transition: none !important; cursor: grabbing; }
+.list-group-item.sl-dragging .sl-handle { cursor: grabbing; }

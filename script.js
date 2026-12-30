@@ -2332,8 +2332,9 @@ window.renderActiveSetlistSongs = () => {
         
         // NOTA: Aggiunta classe 'setlist-item-controls' al div dei bottoni
         c.innerHTML += `
-        <div class="list-group-item p-3" id="setlist-item-${idx}" data-song="${escapeHtml(sId)}">
+        <div class="list-group-item p-3" id="setlist-item-${idx}" data-song="${escapeHtml(sId)}" data-idx="${idx}">
             <div class="d-flex justify-content-between align-items-start">
+                <span class="sl-handle setlist-item-controls" title="Tieni premuto e trascina per spostare" aria-label="Sposta"><i class="bi bi-grip-vertical"></i></span>
                 <div class="text-truncate" style="cursor:pointer; flex-grow: 1;" onclick="document.getElementById('preview-box-${idx}').classList.toggle('d-none')">
                     <strong class="text-primary">${idx + 1}. ${escapeHtml(song.title)}</strong>
                     <div class="small text-muted">${escapeHtml(song.author || '')} 
@@ -2438,6 +2439,7 @@ function refreshSetlistViews(changed) {
         return notify("Questa scaletta è stata eliminata da un altro telefono.", "warning", { duration: 4000 });
     }
     document.getElementById("activeSetlistTitle").innerText = sl.name;
+    if (document.querySelector("#setlistSongsContainer .sl-dragging")) return;   // stai spostando una canzone: dopo
     // ridisegno tenendo aperte le anteprime aperte e i cambi di tono non ancora salvati
     const c = document.getElementById("setlistSongsContainer");
     const open = new Set(), pending = new Map();
@@ -2459,6 +2461,77 @@ function refreshSetlistViews(changed) {
 }
 
 async function updateSetlistSongs(setlistId, newSongsArray) { try { const localSl = allSetlists.find(s => s.id === setlistId); if(localSl) localSl.songs = newSongsArray; if(currentSetlistId === setlistId) window.renderActiveSetlistSongs(); await updateDoc(doc(db, "setlists", setlistId), { songs: newSongsArray }); } catch(e) { showToast("Errore sync", "danger"); await loadData(); } }
+// --- SCALETTA: TRASCINARE LE CANZONI PER CAMBIARE L'ORDINE --------------------------------------------------
+// Si prende la maniglia a sinistra (anche col dito) e si sposta la canzone dove si vuole; le frecce restano.
+(() => {
+    let drag = null;
+    const container = () => document.getElementById("setlistSongsContainer");
+    const items = () => [...container().querySelectorAll(":scope > .list-group-item[data-idx]")];
+    document.addEventListener("pointerdown", (e) => {
+        const h = e.target.closest && e.target.closest("#setlistSongsContainer .sl-handle");
+        if (!h || e.button > 0) return;
+        const item = h.closest(".list-group-item[data-idx]");
+        if (!item) return;
+        e.preventDefault();
+        const r = item.getBoundingClientRect();
+        drag = { item, id: e.pointerId, dy: e.clientY - r.top, start: items().map(x => +x.dataset.idx), moved: false };
+        item.classList.add("sl-dragging");
+        item.style.setProperty("content-visibility", "visible");
+        try { h.setPointerCapture(e.pointerId); } catch (err) { /* niente */ }
+    });
+    document.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        e.preventDefault();
+        drag.moved = true;
+        const list = items(), it = drag.item;
+        // dove va: prima della prima canzone il cui centro sta sotto il dito
+        const before = list.find(x => x !== it && e.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2);
+        const c = container();
+        if (before) { if (it.nextElementSibling !== before) c.insertBefore(it, before); }
+        else if (c.lastElementChild !== it) c.appendChild(it);
+        const vh = window.innerHeight;
+        if (e.clientY < 80) window.scrollBy(0, -14); else if (e.clientY > vh - 80) window.scrollBy(0, 14);
+    }, { passive: false });
+    const end = (e) => {
+        if (!drag || (e && e.pointerId !== drag.id)) return;
+        const d = drag; drag = null;
+        d.item.classList.remove("sl-dragging");
+        d.item.style.removeProperty("content-visibility");
+        const order = items().map(x => +x.dataset.idx);
+        const sl = allSetlists.find(x => x.id === currentSetlistId);
+        if (!sl || !d.moved || order.join() === d.start.join()) return window.renderActiveSetlistSongs();
+        const newSongs = order.map(i => sl.songs[i]).filter(Boolean);
+        if (newSongs.length !== sl.songs.length) return window.renderActiveSetlistSongs();
+        updateSetlistSongs(currentSetlistId, newSongs);
+    };
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+})();
+
+// --- SCALETTA: DUPLICARE --------------------------------------------------------------------------------
+// Copia della scaletta aperta (stesse canzoni, stessi toni) da modificare senza toccare l'originale: diventa tua.
+window.duplicateActiveSetlist = async () => {
+    const sl = allSetlists.find(x => x.id === currentSetlistId);
+    if (!sl) return;
+    const name = await appPrompt("Come si chiama la copia?", `${sl.name} (copia)`, { title: "Duplica scaletta", okText: "Duplica" });
+    if (!name || !name.trim()) return;
+    document.getElementById("loadingOverlay").style.display = "flex";
+    try {
+        const songs = (sl.songs || []).map(it => (typeof it === "string" ? { id: it, trans: 0 } : { ...it }));
+        const ref = await addDoc(collection(db, "setlists"), { name: name.trim(), songs, createdAt: Date.now() });
+        const mine = JSON.parse(localStorage.getItem('mySetlists')) || [];
+        mine.push(ref.id);
+        localStorage.setItem('mySetlists', JSON.stringify(mine));
+        await loadData();
+        window.openSetlistDetail(ref.id);
+        showToast("Scaletta duplicata: questa è la copia", "success");
+    } catch (e) {
+        showToast("Non sono riuscito a duplicare: " + e.message, "danger");
+    } finally {
+        document.getElementById("loadingOverlay").style.display = "none";
+    }
+};
+
 window.moveSetlistSong = (idx, dir) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; if (idx + dir < 0 || idx + dir >= sl.songs.length) return; const newSongs = [...sl.songs]; const temp = newSongs[idx]; newSongs[idx] = newSongs[idx + dir]; newSongs[idx + dir] = temp; updateSetlistSongs(currentSetlistId, newSongs); };
 window.removeFromSetlist = (idx) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; const newSongs = [...sl.songs]; newSongs.splice(idx, 1); updateSetlistSongs(currentSetlistId, newSongs); };
 window.openAddToSetlistModal = () => { const c = document.getElementById('setlistSelectorContainer'); c.innerHTML = ""; if (allSetlists.length === 0) c.innerHTML = "<div class='small text-muted text-center'>Nessuna scaletta.</div>"; else allSetlists.forEach(sl => { c.innerHTML += `<button class="list-group-item list-group-item-action py-2" onclick="window.addSongToSetlistId('${sl.id}')">${escapeHtml(sl.name)}</button>`; }); mAddToSetlist.show(); };
