@@ -9,10 +9,16 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 25;
+export const APP_VERSION = 26;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 26, date: "30 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-grip-vertical", title: "Scalette: trascina e duplica", text: "Tieni premuta la maniglia a sinistra di una canzone e trascinala per cambiare l'ordine. Con \"Duplica\" fai una copia di una scaletta per partire da una vecchia.", guide: "scalette" },
+        { who: "tutti", icon: "bi-stars", title: "Ultime aggiunte", text: "Nella pagina iniziale ci sono le canzoni aggiunte da poco: quelle arrivate dall'ultima volta hanno \"Nuova\". Se un capo ne aggiunge una mentre l'app è aperta, ti avvisa.", guide: "cercare" },
+        { who: "tutti", icon: "bi-keyboard", title: "Diagrammi per pianoforte", text: "Toccando un accordo, oltre a chitarra e ukulele c'è il pianoforte. Lo strumento si sceglie una volta e resta.", guide: "canzone" },
+        { who: "capi", icon: "bi-shield-check", title: "Backup automatico ogni settimana", text: "Il canzoniere si salva da solo nel database ogni 7 giorni. In Controllo canzoni li trovi tutti: scarica, ripristina i testi o fanne uno subito.", guide: "controllo" },
+    ] },
     { v: 25, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-question-circle", title: "La guida col punto di domanda", text: "In alto c'è il punto di domanda: spiega come si usa tutto e si apre sulla pagina in cui sei.", guide: "" },
         { who: "capi", icon: "bi-question-circle", title: "Guida per i capi", text: "Nella guida c'è la parte per i capi: editor, bacchetta magica, proposte, segnalazioni, sezioni, etichette, controllo canzoni, ultime modifiche, centro stampe.", guide: "modificare" },

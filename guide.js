@@ -18,6 +18,7 @@ const TOPICS = [
             <li>${k("bi-funnel", "Momento e branca")} filtra per etichetta (Messa, fuoco, strada, L/C, E/G, R/S...); ${k("bi-star-fill")} mostra solo i tuoi preferiti.</li>
             <li>Oppure tocca una <b>sezione</b> e cerca dentro con <i>Filtra in questa sezione</i>.</li>
             <li>In alto ${k("bi-music-note-beamed", "123")} è il numero di canzoni del canzoniere.</li>
+            <li><b>Ultime aggiunte</b> (pagina iniziale): le canzoni messe da poco. Quelle arrivate dall'ultima volta che hai aperto l'app hanno ${k("", "Nuova")}, anche nell'elenco. Se un capo aggiunge una canzone mentre l'app è aperta compare un avviso con ${k("", "Apri")}.</li>
         </ul>`,
     },
     {
@@ -25,7 +26,7 @@ const TOPICS = [
         body: `<ul>
             <li>${k("", "b")} e ${k("", "#")} abbassano e alzano gli accordi di un semitono (solo su questo telefono).</li>
             <li>${k("bi-sliders2-vertical", "Capo")} imposta il <b>capotasto</b>: gli accordi diventano quelli da suonare con il capotasto. Vale solo su questo telefono.</li>
-            <li>Tocca un accordo per vedere il <b>diagramma</b> con le dita.</li>
+            <li>Tocca un accordo per vedere il <b>diagramma</b>: in alto scegli ${k("", "Chitarra")} ${k("", "Ukulele")} ${k("bi-keyboard", "Pianoforte")}. Lo strumento resta scelto per tutti gli accordi, anche le volte dopo. Al pianoforte vedi i tasti da premere (in arancione il basso); se c'è il capotasto ti mostra l'accordo che suona davvero.</li>
             <li>${k("", "A-")} ${k("", "A+")} cambiano la grandezza del testo; ${k("bi-music-note-beamed")} nasconde o mostra gli accordi.</li>
             <li>${k("bi-mouse3")} fa scorrere il testo da solo (più lento / più veloce / pausa).</li>
             <li>${k("bi-arrows-fullscreen")} apre l'<b>esibizione</b> a schermo intero.</li>
@@ -37,7 +38,8 @@ const TOPICS = [
         body: `<ul>
             <li>Menu ${k("bi-list")} → <b>Scalette</b> → ${k("bi-plus", "Nuova")}.</li>
             <li>Aggiungi canzoni con ${k("bi-search", "Aggiungi Canzone")} oppure, da una canzone aperta, con ${k("bi-plus-square-fill")}: entra nel tono in cui la stai guardando.</li>
-            <li>Le frecce ${k("bi-arrow-up")} ${k("bi-arrow-down")} cambiano l'ordine, ${k("bi-trash")} toglie la canzone.</li>
+            <li>Per cambiare l'ordine <b>tieni premuta la maniglia</b> ${k("bi-grip-vertical")} a sinistra della canzone e trascinala su o giù. Le frecce ${k("bi-arrow-up")} ${k("bi-arrow-down")} ci sono ancora; ${k("bi-trash")} toglie la canzone.</li>
+            <li>${k("bi-files", "Duplica")} fa una copia della scaletta (stesse canzoni, stessi toni) col nome che vuoi: comodo per partire da una vecchia.</li>
             <li><b>Tono di ogni canzone</b>: tocca il nome della canzone, cambia con ${k("", "b")} / ${k("", "#")} e salva. Se non lo scegli vale il tono salvato nella canzone.</li>
             <li>${k("bi-play-circle-fill", "Esibizione")} per suonarle in fila, ${k("bi-qr-code", "Condividi")} per mandarla con un link o un QR, ${k("bi-printer", "PDF")} per stamparla.</li>
             <li>Le scalette si aggiornano da sole su tutti i telefoni appena qualcuno le cambia.</li>
@@ -183,6 +185,8 @@ const TOPICS = [
             <li>Area Capi → <b>Controllo Canzoni</b>: trova le canzoni con problemi, divisi per tipo (refusi, accordi sopra il testo, accordi non riconosciuti, parentesi non chiuse, caratteri strani, titoli doppi, canzoni vuote o senza accordi...).</li>
             <li>Tocca un tipo per vedere le canzoni; dove si può, ${k("bi-magic", "Correggi automaticamente tutte")}.</li>
             <li>${k("bi-download", "Backup")} scarica tutte le canzoni in un file; ${k("bi-upload", "Ripristina")} rimette i testi da un backup.</li>
+            <li><b>Backup automatici</b>: ogni 7 giorni, quando un capo apre l'app, il canzoniere si salva da solo nel database (si tengono gli ultimi 8). Nel riquadro in alto: ${k("bi-download")} scarica quel backup, ${k("bi-arrow-counterclockwise")} rimette i testi di quel giorno, ${k("bi-cloud-arrow-up", "Fai adesso")} ne fa uno subito.</li>
+            <li>Se nel riquadro compare una <b>regola</b>, il database non permette ancora di salvare i backup: copiala con ${k("bi-clipboard", "Copia la regola")} e incollala nella console di Firebase (Firestore → Regole).</li>
             <li>Le copertine troppo pesanti si possono comprimere da qui (l'app si carica prima).</li>
         </ul>`,
     },
@@ -226,7 +230,7 @@ function render(admin, openId) {
             <summary><i class="bi ${t.icon}"></i><span>${t.title}</span>${t.admin ? '<span class="g-badge">capi</span>' : ""}</summary>
             <div class="g-body">${t.body}</div>
         </details>`;
-    const general = TOPICS.filter(t => !t.admin && visibleFor(t, admin));
+    const general = TOPICS.filter(t => !t.admin && !t.capi && visibleFor(t, admin));   // "Entrare come capo" sta solo sotto "Per i capi"
     const capi = TOPICS.filter(t => (t.admin || t.capi) && visibleFor(t, admin));
     return `<div class="guide">
         <div class="g-search"><i class="bi bi-search"></i><input type="search" class="form-control" placeholder="Cerca nella guida (es. tono, PDF, diretta...)" aria-label="Cerca nella guida"></div>

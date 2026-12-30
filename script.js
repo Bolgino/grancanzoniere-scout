@@ -8,8 +8,9 @@ import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
+import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP } from "./backup-auto.js";
 import "./guide.js";         // il punto di domanda: guida dell'app
-import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions } from "./chords.js";
+import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions, pianoChordSvg } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
 import { qrSvg } from "./qr.js";
 import { detectPitch, noteInfo, nearestString, midiToFreq, centsBetween, TUNINGS, NOTE_NAMES } from "./tuner.js";
@@ -111,6 +112,7 @@ const app = initializeApp(firebaseConfig);
 // Collegamento al database: se la rete del telefono blocca la connessione "in streaming" (succede con alcuni
 // operatori e Wi-Fi) Firebase passa da solo a un'altra modalità, così scalette e diretta arrivano subito.
 const db = (() => { try { return initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch (e) { return getFirestore(app); } })();
+initBackup({ db, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, orderBy, limit });   // backup settimanale (backup-auto.js)
 const auth = getAuth(app);
 
 // --- REGISTRO DELLE MODIFICHE: tutte le scritture sul database passano da qui -----------------------------
@@ -356,6 +358,7 @@ enableMultiTabIndexedDbPersistence(db)
           document.body.classList.toggle('super-admin', isSuperAdmin);
           // novità dall'ultima volta (dopo che la pagina si è sistemata; per i capi anche le loro)
           setTimeout(() => { if (window.checkNews) window.checkNews(!!isAdmin); }, 1500);
+          if (isAdmin) setTimeout(runAutoBackup, 6000);   // backup settimanale (se non è già stato provato)
           // --------------------------------------
           
           const btnLogin = document.getElementById('btnLoginBtn');
@@ -395,7 +398,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
       });
   });
 window.loadData = loadData;
@@ -429,6 +432,49 @@ function songsLive() {
     return songsFirst;
 }
 
+// --- ULTIME AGGIUNTE -------------------------------------------------------------------------------------
+// Nella home le canzoni entrate nel canzoniere negli ultimi 60 giorni; "Nuova" su quelle arrivate dopo l'ultima
+// volta che hai aperto l'app (su un telefono nuovo: dopo 7 giorni fa). All'apertura un avviso con le nuove, e
+// mentre l'app è aperta un avviso quando un capo ne aggiunge una.
+const addedTime = (s) => Number(s.addedAt || s.createdAt) || 0;
+const RECENT_DAYS = 60, RECENT_MAX = 6;
+const sinceLastVisit = (() => {   // (localStorage diretto: qui lsGet non è ancora pronto)
+    try { const v = JSON.parse(localStorage.getItem('lastVisitAt')); localStorage.setItem('lastVisitAt', JSON.stringify(Date.now())); return typeof v === "number" ? v : null; }
+    catch (e) { return null; }
+})();
+const newSince = sinceLastVisit || (Date.now() - 7 * 86400000);
+const isNewSong = (s) => addedTime(s) > newSince;
+let recentExpanded = false;
+function renderRecentSongs() {
+    const box = document.getElementById("recentSection");
+    if (!box) return;
+    const from = Date.now() - RECENT_DAYS * 86400000;
+    const list = allSongs.filter(s => addedTime(s) > from).sort((a, b) => addedTime(b) - addedTime(a));
+    if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+    const shown = recentExpanded ? list : list.slice(0, RECENT_MAX);
+    box.hidden = false;
+    box.innerHTML = `<h5 class="recent-title"><i class="bi bi-stars"></i> Ultime aggiunte</h5>
+        <div class="list-group shadow-sm">${shown.map(s => `<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center gap-2" onclick="window.openEditor('${s.id}')">
+            <div class="text-truncate"><strong>${escapeHtml(s.title)}</strong>${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}
+                <div class="small text-muted text-truncate">${escapeHtml([s.author, s.category].filter(Boolean).join(" · "))}</div></div>
+            <small class="text-muted text-nowrap">${agoText(addedTime(s))}</small></button>`).join("")}</div>
+        ${list.length > RECENT_MAX ? `<button type="button" class="recent-more" onclick="window.toggleRecentSongs()">${recentExpanded ? "Mostra meno" : `Mostra tutte (${list.length})`}</button>` : ""}`;
+}
+window.toggleRecentSongs = () => { recentExpanded = !recentExpanded; renderRecentSongs(); };
+// avviso all'apertura: canzoni nuove dall'ultima volta
+function notifyNewSongsSinceLastVisit() {
+    if (!sinceLastVisit) return;
+    const list = allSongs.filter(s => addedTime(s) > sinceLastVisit).sort((a, b) => addedTime(b) - addedTime(a));
+    if (!list.length) return;
+    const names = list.slice(0, 3).map(s => `«${s.title}»`).join(", ") + (list.length > 3 ? ` e altre ${list.length - 3}` : "");
+    notify(list.length === 1 ? `Canzone nuova nel canzoniere: ${names}` : `${list.length} canzoni nuove dall'ultima volta: ${names}`, "info",
+        { duration: 9000, actions: [{ label: list.length === 1 ? "Apri" : "Vedi", onClick: () => {
+            if (list.length === 1) return window.openEditor(list[0].id);
+            if (!document.getElementById("view-dashboard").classList.contains("active")) window.goHome();
+            setTimeout(() => { const b = document.getElementById("recentSection"); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" }); }, 400);
+        } }] });
+}
+
 function applySongChanges(changes) {
     if (!changes.length) return;
     const remote = new Set(), removed = new Set(), prevSaved = new Map();
@@ -445,7 +491,12 @@ function applySongChanges(changes) {
         data.title = String(data.title ?? "");
         if (!pending) shadow.set(`songs/${id}`, deepCopy(data));   // per il registro delle modifiche
         if (data.title.startsWith("Info")) { if (i >= 0) allSongs.splice(i, 1); return; }
-        if (i < 0) allSongs.push({ id, ...data });
+        if (i < 0) {
+            allSongs.push({ id, ...data });
+            // aggiunta adesso da un capo (non solo arrivata la copia dal server)
+            if (!pending && Date.now() - addedTime(data) < 10 * 60000)
+                notify(`Canzone nuova nel canzoniere: «${data.title}»`, "info", { duration: 8000, actions: [{ label: "Apri", onClick: () => window.openEditor(id) }] });
+        }
         else {
             const old = allSongs[i];
             prevSaved.set(id, old.savedTranspose || 0);
@@ -459,6 +510,7 @@ function applySongChanges(changes) {
 
 function refreshSongViews(changed, removed, prevSaved = new Map()) {
     window.updateTotalSongsCounter();
+    renderRecentSongs();
     const active = (id) => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
     // elenco di una sezione: ridisegno tenendo la ricerca e quante canzoni erano mostrate
     if (active("view-list") && currentCategory) {
@@ -628,6 +680,7 @@ window.renderDashboard = () => {
             favS.style.display='block';
             favC.innerHTML=favs.map(s=>`<button class="list-group-item list-group-item-action border-0 d-flex justify-content-between align-items-center" onclick="window.openEditor('${s.id}')"><div><i class="bi bi-star-fill text-warning me-2"></i> <strong>${escapeHtml(s.title)}</strong>${songTagsHtml(s)}</div><small class="text-muted">${escapeHtml(s.author || '')}</small></button>`).join('');
         } else favS.style.display='none';
+        renderRecentSongs();
 
         const c = document.getElementById("categoriesContainer"); 
         
@@ -915,7 +968,7 @@ window.renderList = (songs, isAppending = false) => {
         htmlContent += `
             <button class="list-group-item list-group-item-action p-3 border-0 mb-1 rounded shadow-sm" onclick="window.openEditor('${s.id}')">
                 <div class="d-flex w-100 justify-content-between align-items-center">
-                    <div><h6 class="mb-1 fw-bold">${escapeHtml(s.title)} ${badgeHtml} ${transBadge}</h6>${songTagsHtml(s)}</div>
+                    <div><h6 class="mb-1 fw-bold">${escapeHtml(s.title)} ${badgeHtml} ${transBadge}${isNewSong(s) ? ' <span class="new-badge">Nuova</span>' : ""}</h6>${songTagsHtml(s)}</div>
                     <small class="text-muted">${escapeHtml(s.author || '')}</small>
                 </div>
             </button>`;
@@ -1147,7 +1200,7 @@ window.handleSongSubmission = async () => {
 
     try {
         if (isAdmin) {
-            const r = await addDoc(collection(db,"songs"), {...songData, added:true}); 
+            const r = await addDoc(collection(db,"songs"), {...songData, added:true, addedAt: Date.now()}); 
             allSongs.push({ id: r.id, ...songData, added: true });
             notifySuperadmin({ tipo: "revisione", canzone: t, autoreCanzone: a, categoria: c, da: (auth.currentUser && auth.currentUser.email) || "un admin",
                 dettagli: "Nuova canzone aggiunta da un admin", link: appLink("canzone=" + encodeURIComponent(r.id)) });
@@ -2052,7 +2105,7 @@ window.openProposalsView = () => {
         document.getElementById("loadingOverlay").style.display = "none";
     }, NAV_DELAY_MS);
 };
-window.acceptProposal=(id)=>window.confirmModal("Approvare?",async()=>{const p=allProposals.find(x=>x.id===id);await addDoc(collection(db,"songs"),{title:p.title,author:p.author,category:p.category,lyrics:p.lyrics,chords:window.extractChords(p.lyrics)});await deleteDoc(doc(db,"proposals",id));showToast("Approvata!",'success');await loadProposals();loadData();window.openProposalsView();});
+window.acceptProposal=(id)=>window.confirmModal("Approvare?",async()=>{const p=allProposals.find(x=>x.id===id);await addDoc(collection(db,"songs"),{title:p.title,author:p.author,category:p.category,lyrics:p.lyrics,chords:window.extractChords(p.lyrics),addedAt:Date.now()});await deleteDoc(doc(db,"proposals",id));showToast("Approvata!",'success');await loadProposals();loadData();window.openProposalsView();});
 window.rejectProposal=(id)=>window.confirmModal("Rifiutare?",async()=>{await deleteDoc(doc(db,"proposals",id));await loadProposals();window.openProposalsView();});
 window.confirmAdminSong = async (id) => {
     document.getElementById("loadingOverlay").style.display = "flex";
@@ -2210,7 +2263,7 @@ window.processTxtImport = () => {
                 if (songMatch) {
                     let rawContent = songMatch[2]; let title = rawContent; let author = "";
                     if (rawContent.includes("- Autore:")) { const split = rawContent.split("- Autore:"); title = split[0].trim(); author = split[1].trim(); }
-                    batch.set(doc(collection(db, "songs")), { title: title, author: author, category: currentSectionName, lyrics: "", chords: [], added: true, year: "", description: "" }); operationCount++;
+                    batch.set(doc(collection(db, "songs")), { title: title, author: author, category: currentSectionName, lyrics: "", chords: [], added: true, year: "", description: "", addedAt: Date.now() }); operationCount++;
                 }
                 if (operationCount >= 450) { await batch.commit(); batch = writeBatch(db); operationCount = 0; } // un batch già inviato non si può riusare
             }
@@ -2332,8 +2385,9 @@ window.renderActiveSetlistSongs = () => {
         
         // NOTA: Aggiunta classe 'setlist-item-controls' al div dei bottoni
         c.innerHTML += `
-        <div class="list-group-item p-3" id="setlist-item-${idx}" data-song="${escapeHtml(sId)}">
+        <div class="list-group-item p-3" id="setlist-item-${idx}" data-song="${escapeHtml(sId)}" data-idx="${idx}">
             <div class="d-flex justify-content-between align-items-start">
+                <span class="sl-handle setlist-item-controls" title="Tieni premuto e trascina per spostare" aria-label="Sposta"><i class="bi bi-grip-vertical"></i></span>
                 <div class="text-truncate" style="cursor:pointer; flex-grow: 1;" onclick="document.getElementById('preview-box-${idx}').classList.toggle('d-none')">
                     <strong class="text-primary">${idx + 1}. ${escapeHtml(song.title)}</strong>
                     <div class="small text-muted">${escapeHtml(song.author || '')} 
@@ -2438,6 +2492,7 @@ function refreshSetlistViews(changed) {
         return notify("Questa scaletta è stata eliminata da un altro telefono.", "warning", { duration: 4000 });
     }
     document.getElementById("activeSetlistTitle").innerText = sl.name;
+    if (document.querySelector("#setlistSongsContainer .sl-dragging")) return;   // stai spostando una canzone: dopo
     // ridisegno tenendo aperte le anteprime aperte e i cambi di tono non ancora salvati
     const c = document.getElementById("setlistSongsContainer");
     const open = new Set(), pending = new Map();
@@ -2459,6 +2514,77 @@ function refreshSetlistViews(changed) {
 }
 
 async function updateSetlistSongs(setlistId, newSongsArray) { try { const localSl = allSetlists.find(s => s.id === setlistId); if(localSl) localSl.songs = newSongsArray; if(currentSetlistId === setlistId) window.renderActiveSetlistSongs(); await updateDoc(doc(db, "setlists", setlistId), { songs: newSongsArray }); } catch(e) { showToast("Errore sync", "danger"); await loadData(); } }
+// --- SCALETTA: TRASCINARE LE CANZONI PER CAMBIARE L'ORDINE --------------------------------------------------
+// Si prende la maniglia a sinistra (anche col dito) e si sposta la canzone dove si vuole; le frecce restano.
+(() => {
+    let drag = null;
+    const container = () => document.getElementById("setlistSongsContainer");
+    const items = () => [...container().querySelectorAll(":scope > .list-group-item[data-idx]")];
+    document.addEventListener("pointerdown", (e) => {
+        const h = e.target.closest && e.target.closest("#setlistSongsContainer .sl-handle");
+        if (!h || e.button > 0) return;
+        const item = h.closest(".list-group-item[data-idx]");
+        if (!item) return;
+        e.preventDefault();
+        const r = item.getBoundingClientRect();
+        drag = { item, id: e.pointerId, dy: e.clientY - r.top, start: items().map(x => +x.dataset.idx), moved: false };
+        item.classList.add("sl-dragging");
+        item.style.setProperty("content-visibility", "visible");
+        try { h.setPointerCapture(e.pointerId); } catch (err) { /* niente */ }
+    });
+    document.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        e.preventDefault();
+        drag.moved = true;
+        const list = items(), it = drag.item;
+        // dove va: prima della prima canzone il cui centro sta sotto il dito
+        const before = list.find(x => x !== it && e.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2);
+        const c = container();
+        if (before) { if (it.nextElementSibling !== before) c.insertBefore(it, before); }
+        else if (c.lastElementChild !== it) c.appendChild(it);
+        const vh = window.innerHeight;
+        if (e.clientY < 80) window.scrollBy(0, -14); else if (e.clientY > vh - 80) window.scrollBy(0, 14);
+    }, { passive: false });
+    const end = (e) => {
+        if (!drag || (e && e.pointerId !== drag.id)) return;
+        const d = drag; drag = null;
+        d.item.classList.remove("sl-dragging");
+        d.item.style.removeProperty("content-visibility");
+        const order = items().map(x => +x.dataset.idx);
+        const sl = allSetlists.find(x => x.id === currentSetlistId);
+        if (!sl || !d.moved || order.join() === d.start.join()) return window.renderActiveSetlistSongs();
+        const newSongs = order.map(i => sl.songs[i]).filter(Boolean);
+        if (newSongs.length !== sl.songs.length) return window.renderActiveSetlistSongs();
+        updateSetlistSongs(currentSetlistId, newSongs);
+    };
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+})();
+
+// --- SCALETTA: DUPLICARE --------------------------------------------------------------------------------
+// Copia della scaletta aperta (stesse canzoni, stessi toni) da modificare senza toccare l'originale: diventa tua.
+window.duplicateActiveSetlist = async () => {
+    const sl = allSetlists.find(x => x.id === currentSetlistId);
+    if (!sl) return;
+    const name = await appPrompt("Come si chiama la copia?", `${sl.name} (copia)`, { title: "Duplica scaletta", okText: "Duplica" });
+    if (!name || !name.trim()) return;
+    document.getElementById("loadingOverlay").style.display = "flex";
+    try {
+        const songs = (sl.songs || []).map(it => (typeof it === "string" ? { id: it, trans: 0 } : { ...it }));
+        const ref = await addDoc(collection(db, "setlists"), { name: name.trim(), songs, createdAt: Date.now() });
+        const mine = JSON.parse(localStorage.getItem('mySetlists')) || [];
+        mine.push(ref.id);
+        localStorage.setItem('mySetlists', JSON.stringify(mine));
+        await loadData();
+        window.openSetlistDetail(ref.id);
+        showToast("Scaletta duplicata: questa è la copia", "success");
+    } catch (e) {
+        showToast("Non sono riuscito a duplicare: " + e.message, "danger");
+    } finally {
+        document.getElementById("loadingOverlay").style.display = "none";
+    }
+};
+
 window.moveSetlistSong = (idx, dir) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; if (idx + dir < 0 || idx + dir >= sl.songs.length) return; const newSongs = [...sl.songs]; const temp = newSongs[idx]; newSongs[idx] = newSongs[idx + dir]; newSongs[idx + dir] = temp; updateSetlistSongs(currentSetlistId, newSongs); };
 window.removeFromSetlist = (idx) => { const sl = allSetlists.find(s => s.id === currentSetlistId); if (!sl) return; const newSongs = [...sl.songs]; newSongs.splice(idx, 1); updateSetlistSongs(currentSetlistId, newSongs); };
 window.openAddToSetlistModal = () => { const c = document.getElementById('setlistSelectorContainer'); c.innerHTML = ""; if (allSetlists.length === 0) c.innerHTML = "<div class='small text-muted text-center'>Nessuna scaletta.</div>"; else allSetlists.forEach(sl => { c.innerHTML += `<button class="list-group-item list-group-item-action py-2" onclick="window.addSongToSetlistId('${sl.id}')">${escapeHtml(sl.name)}</button>`; }); mAddToSetlist.show(); };
@@ -3568,6 +3694,7 @@ window.saveAndApproveProposal = async () => {
             showToast("Proposta unita alla canzone esistente!", "success");
         } else {
             // SE NON C'ERA DUPLICATO: CREA NUOVA
+            finalData.addedAt = Date.now();   // quando è entrata nel canzoniere (per "Ultime aggiunte")
             const r = await addDoc(collection(db, "songs"), finalData);
             allSongs.push({ id: r.id, ...finalData });
             window.updateTotalSongsCounter();
@@ -4021,7 +4148,84 @@ window.openSongDoctorView = () => {
         if (first) doctorFilter = first;
     }
     renderSongDoctor();
+    renderBackupBox();
 };
+
+// --- BACKUP AUTOMATICI (in Controllo canzoni) ----------------------------------------------------------
+let backupList = [];
+async function renderBackupBox() {
+    const box = document.getElementById("doctorBackups");
+    if (!box) return;
+    const head = `<div class="backup-head"><i class="bi bi-shield-check"></i><div><b>Backup automatici</b>
+        <div class="small text-white-50">Ogni ${BACKUP_DAYS} giorni, quando un capo apre l'app, il canzoniere si salva da solo nel database. Si tengono gli ultimi ${BACKUP_KEEP}.</div></div>
+        <button type="button" class="btn btn-sm btn-outline-light ms-auto" onclick="window.backupNow()"><i class="bi bi-cloud-arrow-up me-1"></i>Fai adesso</button></div>`;
+    const rulesBox = `<div class="backup-rules"><p class="mb-2">Il database non permette ancora di salvare i backup. Nella console di Firebase, in <b>Firestore → Regole</b>, aggiungi dentro <code>match /databases/{database}/documents</code>:</p>
+        <pre class="rules-snippet">${escapeHtml(BACKUP_RULES)}</pre><button type="button" class="btn btn-sm btn-outline-light" onclick="window.copyBackupRules()"><i class="bi bi-clipboard me-1"></i>Copia la regola</button></div>`;
+    box.innerHTML = `<div class="backup-box">${head}<div class="backup-rows small text-white-50">Carico...</div></div>`;
+    try {
+        backupList = await listBackups();
+        const rows = backupList.map(b => `<div class="backup-row">
+            <div><b>${escapeHtml(fmtDate(b.at))}</b><div class="small text-white-50">${b.count} canzoni · ${b.auto ? "automatico" : "fatto a mano"}</div></div>
+            <div class="d-flex gap-1 ms-auto">
+                <button type="button" class="btn btn-sm btn-outline-light" onclick="window.downloadAutoBackup('${b.id}')" title="Scarica il file"><i class="bi bi-download"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-warning" onclick="window.restoreAutoBackup('${b.id}')" title="Rimetti i testi di questo backup"><i class="bi bi-arrow-counterclockwise"></i></button>
+            </div></div>`).join("");
+        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: il primo si fa da solo all\'apertura, oppure con "Fai adesso".</div>'}</div>`;
+    } catch (e) {
+        const denied = /permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`);
+        box.querySelector(".backup-rows").outerHTML = denied ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(e.message || String(e))}</div>`;
+    }
+}
+window.copyBackupRules = () => copyText(BACKUP_RULES).then(() => notify("Regola copiata: incollala nelle regole di Firestore", "success"));
+window.backupNow = async () => {
+    if (!isAdmin) return;
+    document.getElementById("loadingOverlay").style.display = "flex";
+    try {
+        const b = await makeBackup(allSongs, allSections, false);
+        notify(`Backup fatto: ${b.count} canzoni.`, "success");
+    } catch (e) {
+        if (/permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`)) notify("Il database non permette ancora di salvare i backup: guarda la regola in Controllo canzoni.", "warning", { duration: 8000 });
+        else notify("Backup non riuscito: " + e.message, "danger");
+    } finally {
+        document.getElementById("loadingOverlay").style.display = "none";
+        renderBackupBox();
+    }
+};
+window.downloadAutoBackup = async (id) => {
+    const b = backupList.find(x => x.id === id);
+    if (!b) return;
+    try {
+        const data = await readBackup(b);
+        const stamp = new Date(b.at).toISOString().slice(0, 16).replace(/[:T]/g, "-");
+        downloadJson(data.songs, `backup-canzoniere-${stamp}.json`);   // stesso formato di "Backup" (si può usare con "Ripristina")
+        showToast(`Backup di ${data.songs.length} canzoni scaricato`, "success");
+    } catch (e) { showToast("Non riesco a leggere il backup: " + e.message, "danger"); }
+};
+window.restoreAutoBackup = async (id) => {
+    const b = backupList.find(x => x.id === id);
+    if (!b) return;
+    let data;
+    try { data = await readBackup(b); } catch (e) { return showToast("Non riesco a leggere il backup: " + e.message, "danger"); }
+    const changed = data.songs.filter(x => { const s = allSongs.find(y => y.id === x.id); return s && (s.lyrics || "") !== x.lyrics; });
+    if (!changed.length) return showToast("I testi sono già uguali a quelli del backup", "info");
+    window.confirmModal(`Rimettere il testo del ${fmtDate(b.at)} in ${changed.length} ${changed.length === 1 ? "canzone" : "canzoni"}? Le versioni di adesso restano nella cronologia di ogni canzone.`, async () => {
+        document.getElementById("loadingOverlay").style.display = "flex";
+        try {
+            await writeLyricsInChunks(changed.map(x => ({ id: x.id, lyrics: x.lyrics })));
+            showToast(`${changed.length} canzoni ripristinate`, "success");
+        } catch (e) { showToast("Errore ripristino: " + e.message, "danger"); }
+        finally { document.getElementById("loadingOverlay").style.display = "none"; refreshDoctor(); }
+    });
+};
+// all'apertura, per i capi: backup se l'ultimo ha più di una settimana
+let autoBackupTried = false;
+function runAutoBackup() {
+    if (!isAdmin || autoBackupTried || navigator.onLine === false || !allSongs.length) return;
+    autoBackupTried = true;
+    maybeAutoBackup(() => allSongs, () => allSections).then(b => {
+        if (b) notify(`Backup settimanale del canzoniere fatto (${b.count} canzoni). Lo trovi in Controllo canzoni.`, "success", { duration: 5000 });
+    });
+}
 
 window.setDoctorFilter = (code) => { doctorFilter = code; renderSongDoctor(); };
 
@@ -4230,6 +4434,11 @@ const signed = (n) => (n > 0 ? "+" + n : String(n));
 let chordInstrument = lsGet('chordInstrument', 'guitar');
 
 function chordFiguresHtml(name) {
+    // pianoforte: la tastiera con i tasti dell'accordo
+    if (chordInstrument === 'piano') {
+        const inf = chordInfo(name);
+        return inf ? `<figure class="chord-fig piano-fig">${pianoChordSvg(inf)}</figure>` : `<div class="text-muted small py-3">Non riconosco questo accordo.</div>`;
+    }
     const uke = chordInstrument === 'uke';
     const list = uke ? ukuleleVoicings(name) : guitarVoicings(name);
     if (!list.length) return `<div class="text-muted small py-3">Non ho una diteggiatura per questo accordo.</div>`;
@@ -4265,16 +4474,25 @@ function openChordSheet(el, flagged) {
     if (!info && !flagHtml) return;
     const capo = capoOfElement(el);
     const reportSong = el.closest("#performBody") && perform ? perform.list[perform.index].id : el.closest("#previewArea") ? currentSongId : null;
-    const body = () => !info ? "" : `
-        <div class="chord-sheet-notes">Note: <b>${info.notes.map(escapeHtml).join(" · ")}</b>${info.slash ? ` <span class="text-muted">· basso ${escapeHtml(info.bassName)}</span>` : ""}</div>
+    // col capotasto le forme sono "spostate": al pianoforte serve l'accordo che suona davvero
+    const sounding = capo ? nicerName(transposeChord(normalizeChord(shown), capo)) : shown;
+    const body = () => {
+        if (!info) return "";
+        const piano = chordInstrument === 'piano';
+        const ni = piano && capo ? (chordInfo(sounding) || info) : info;
+        return `
+        <div class="chord-sheet-notes">Note: <b>${ni.notes.map(escapeHtml).join(" · ")}</b>${ni.slash ? ` <span class="text-muted">· basso ${escapeHtml(ni.bassName)}</span>` : ""}</div>
         <div class="chord-tabs" role="tablist">
             <button data-inst="guitar" class="${chordInstrument === 'guitar' ? 'active' : ''}"><i class="bi bi-music-note"></i> Chitarra</button>
             <button data-inst="uke" class="${chordInstrument === 'uke' ? 'active' : ''}"><i class="bi bi-music-note-beamed"></i> Ukulele</button>
+            <button data-inst="piano" class="${piano ? 'active' : ''}"><i class="bi bi-keyboard"></i> Pianoforte</button>
         </div>
-        <div class="chord-figs">${chordFiguresHtml(shown)}</div>
-        ${capo ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Con il capotasto al ${capo}° tasto questa forma suona come <b>${escapeHtml(nicerName(transposeChord(normalizeChord(shown), capo)))}</b>.</div>` : ""}
-        <div class="chord-legend">● dito sulla corda · ○ corda a vuoto · × corda da non suonare</div>
+        <div class="chord-figs">${chordFiguresHtml(piano ? sounding : shown)}</div>
+        ${capo && !piano ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Con il capotasto al ${capo}° tasto questa forma suona come <b>${escapeHtml(sounding)}</b>.</div>` : ""}
+        ${capo && piano ? `<div class="chord-sheet-capo"><i class="bi bi-sliders2-vertical"></i> Sulla chitarra c'è il capotasto al ${capo}° tasto: al pianoforte si suona <b>${escapeHtml(sounding)}</b>.</div>` : ""}
+        <div class="chord-legend">${piano ? "In rosa i tasti da premere" + (ni.slash ? " · in arancione il basso (la nota più bassa)" : "") + " · lo strumento scelto resta per le prossime volte" : "● dito sulla corda · ○ corda a vuoto · × corda da non suonare"}</div>
         ${!isAdmin && reportSong ? `<button type="button" class="chord-report" data-act="report"><i class="bi bi-flag me-1"></i>Questo accordo è sbagliato? Segnalalo</button>` : ""}`;
+    };
     const sheet = openSheet({ title: shown || flagName, html: flagHtml + `<div class="chord-sheet-main">${body()}</div>` });
     sheet.body.addEventListener("click", (ev) => {
         const tab = ev.target.closest("[data-inst]");
