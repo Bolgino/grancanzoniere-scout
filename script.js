@@ -856,7 +856,7 @@ window.performGlobalSearch = () => {
     let htmlContent = (filtersActive() ? `<div class="col-12 filters-summary">${filtersSummary(allRes.length)}</div>` : "") + (res.length ? res.map(({ s, m }) => {
         let badgeHtml = "";
         
-        // PALLINO: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
+        // PALLINO (solo capi): verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
         badgeHtml = songDot(s);
 
         // LOGICA BOLLINO TONALITÀ
@@ -949,7 +949,7 @@ window.renderList = (songs, isAppending = false) => {
     songsToShow.forEach(s => {
         let badgeHtml = "";
         
-        badgeHtml = songDot(s);   // verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
+        badgeHtml = songDot(s);   // solo capi: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata
 
         let transBadge = "";
         if (s.savedTranspose && s.savedTranspose !== 0) {
@@ -5666,6 +5666,7 @@ function songStatus(s) {
     return "green";
 }
 function songDot(s) {
+    if (!isAdmin) return "";   // i pallini li vedono solo i capi (gli altri vedono l'avviso dentro la canzone)
     const st = songStatus(s), n = st === "red" ? openReportsOf(s.id).length : 0;
     const title = st === "red" ? (n === 1 ? "1 segnalazione" : `${n} segnalazioni`) : st === "yellow" ? "Senza accordi" : "Nessuna segnalazione";
     return `<span class="status-dot status-${st}" title="${title}"></span>`;

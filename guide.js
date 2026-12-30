@@ -17,7 +17,6 @@ const TOPICS = [
             <li>${k("", "Tutto")} ${k("bi-music-note-beamed", "Titolo")} ${k("bi-person", "Autore")} ${k("bi-text-paragraph", "Testo")} scelgono dove cercare.</li>
             <li>${k("bi-funnel", "Momento e branca")} filtra per etichetta (Messa, fuoco, strada, L/C, E/G, R/S...); ${k("bi-star-fill")} mostra solo i tuoi preferiti.</li>
             <li>Oppure tocca una <b>sezione</b> e cerca dentro con <i>Filtra in questa sezione</i>.</li>
-            <li>Il pallino accanto a ogni canzone: <span class="status-dot status-green" style="margin:0 2px"></span> verde = nessuna segnalazione, <span class="status-dot status-yellow" style="margin:0 2px"></span> giallo = senza accordi, <span class="status-dot status-red" style="margin:0 2px"></span> rosso = qualcuno ha segnalato un errore (aprendola vedi quale).</li>
             <li>In alto ${k("bi-music-note-beamed", "123")} è il numero di canzoni del canzoniere.</li>
             <li>${k("bi-stars", "Ultime aggiunte")} (pagina iniziale): tocca il tasto per vedere le canzoni messe da poco, ritoccalo per chiuderle. Sul tasto c'è quante sono nuove: quelle arrivate dall'ultima volta che hai aperto l'app hanno ${k("", "Nuova")}, anche nell'elenco. Se un capo aggiunge una canzone mentre l'app è aperta compare un avviso con ${k("", "Apri")}.</li>
         </ul>`,
@@ -89,7 +88,7 @@ const TOPICS = [
         id: "segnalare", icon: "bi-flag", title: "Segnalare un errore", views: [],
         body: `<ul>
             <li>Nella canzone tocca ${k("bi-flag")}, scegli cosa non va (accordi sbagliati, nel punto sbagliato, mancanti, testo, tonalità, dati, canzone doppia...) e scrivi due parole.</li>
-            <li>La segnalazione arriva ai capi. Finché non la sistemano, la canzone ha il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e chi la apre vede l'avviso col motivo (senza il tuo nome).</li>
+            <li>La segnalazione arriva ai capi. Finché non la sistemano, chi apre la canzone vede l'avviso col motivo (senza il tuo nome).</li>
         </ul>`,
     },
     {
@@ -163,7 +162,8 @@ const TOPICS = [
         id: "segnalazioni", admin: true, icon: "bi-flag-fill", title: "Le segnalazioni", views: ["view-reports"],
         body: `<ul>
             <li>Area Capi → <b>Segnalazioni</b>: cosa hanno segnalato e su quale canzone (arriva anche una mail).</li>
-            <li>Apri la canzone, correggi e salva, poi segna la segnalazione come risolta: il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e l'avviso per gli altri spariscono.</li>
+            <li>Apri la canzone, correggi e salva, poi segna la segnalazione come risolta: il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e l'avviso nella canzone spariscono.</li>
+            <li>Il pallino accanto a ogni canzone (lo vedono solo i capi): <span class="status-dot status-green" style="margin:0 2px"></span> verde = nessuna segnalazione, <span class="status-dot status-yellow" style="margin:0 2px"></span> giallo = senza accordi, <span class="status-dot status-red" style="margin:0 2px"></span> rosso = segnalata.</li>
             <li>Nella pagina iniziale, sotto ogni sezione: quante canzoni sono a posto <span class="status-dot status-green" style="margin:0 2px"></span>, senza accordi <span class="status-dot status-yellow" style="margin:0 2px"></span> e segnalate <span class="status-dot status-red" style="margin:0 2px"></span>.</li>
         </ul>`,
     },

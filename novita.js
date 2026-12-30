@@ -15,7 +15,8 @@ const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 const NEWS = [
     { v: 27, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-stars", title: "Ultime aggiunte in un tasto", text: "Nella pagina iniziale le ultime aggiunte stanno chiuse: tocca il tasto per vederle. Sul tasto c'è quante sono nuove.", guide: "cercare" },
-        { who: "tutti", icon: "bi-circle-fill", title: "Pallini nuovi", text: "Accanto a ogni canzone: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata. Aprendo una canzone segnalata vedi l'avviso col motivo.", guide: "cercare" },
+        { who: "capi", icon: "bi-circle-fill", title: "Pallini nuovi", text: "Accanto a ogni canzone: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata. Sotto ogni sezione i conti.", guide: "segnalazioni" },
+        { who: "tutti", icon: "bi-exclamation-triangle", title: "Avviso sulle canzoni segnalate", text: "Se qualcuno ha segnalato un errore in una canzone, aprendola vedi l'avviso col motivo finché i capi non la sistemano.", guide: "segnalare" },
         { who: "capi", icon: "bi-eye", title: "Solo accordi sopra", text: "Nell'editor il bottone \"Solo accordi sopra\" nasconde il testo con le [ ]: sistemi la canzone trascinando gli accordi, con Annulla.", guide: "modificare" },
         { who: "capi", icon: "bi-shield-check", title: "Backup: parte subito", text: "Appena il database lo permette il backup si fa da solo (aprendo l'app o Controllo canzoni), senza aspettare il giorno dopo. Se qualcosa non va, in Controllo canzoni c'è scritto l'errore.", guide: "controllo" },
     ] },
