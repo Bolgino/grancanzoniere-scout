@@ -196,6 +196,12 @@
                 </button>
 
                 <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
+                        onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openSkyMap(), 250)">
+                    <i class="bi bi-stars text-info fs-5 me-3"></i> 
+                    <span>Mappa del cielo</span>
+                </button>
+
+                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
                         onclick="window.openTuner(); document.querySelector('.btn-close').click()">
                     <i class="bi bi-soundwave text-success fs-5 me-3"></i> 
                     <span>Accordatore</span>
@@ -1127,7 +1133,7 @@
         <button onclick="window.toggleAutoScroll()" aria-label="Ferma lo scorrimento" title="Ferma"><i class="bi bi-x-lg"></i></button>
     </div>
 
-    <script type="module" src="script.js?v=27"></script>
+    <script type="module" src="script.js?v=28"></script>
     <script>
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./service-worker.js')

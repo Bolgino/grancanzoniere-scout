@@ -1,0 +1,726 @@
+// --- IL CIELO SOPRA FELTRE ------------------------------------------------------------------------------
+// 1. Sfondo dell'app: il cielo vero sopra Feltre in questo momento (si aggiorna ogni 5 minuti).
+//    È il cielo sopra la testa: al centro dello schermo lo zenit, in alto il Nord, a sinistra l'Est
+//    (come una carta del cielo tenuta sopra la testa). Costellazioni, stelle, Via Lattea, Luna e pianeti.
+// 2. Mappa del cielo (menu → Mappa del cielo), un po' come Stellarium: si trascina per guardarsi intorno,
+//    si allarga con due dita, si tocca una stella / un pianeta / una costellazione per sapere cos'è.
+//    Al centro il mirino dice che costellazione stai guardando. "Punta il telefono" usa la bussola:
+//    alzi il telefono verso il cielo e la mappa segue. Si può cambiare l'ora (stasera, domani all'alba...).
+// I conti sono in cielo-astro.js, i dati (stelle, figure, confini, nomi) in cielo-dati.js.
+
+import { STARS, CONST, LINES, BOUNDS, NAMED, DSO, MW, ROMAN } from "./cielo-dati.js";
+import * as A from "./cielo-astro.js";
+import { notify } from "./ui.js";
+
+const PLACE = A.FELTRE;
+const RAD = Math.PI / 180, DEG = 180 / Math.PI;
+const SVGNS = "http://www.w3.org/2000/svg";
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// --- dati in vettori J2000 ---------------------------------------------------------------------------------
+const NS = STARS.length / 4;
+const SV = new Float64Array(NS * 3), SMAG = new Float32Array(NS), SCOL = new Array(NS);
+const colorOf = (bv) => bv < 0 ? "#b4c6ff" : bv < 0.3 ? "#d6e0ff" : bv < 0.6 ? "#f7f5ff" : bv < 1.0 ? "#fff1dd" : bv < 1.4 ? "#ffd9a8" : "#ffbe7a";
+for (let i = 0; i < NS; i++) {
+    const v = A.vec(STARS[4 * i] / 100, STARS[4 * i + 1] / 100);
+    SV[3 * i] = v[0]; SV[3 * i + 1] = v[1]; SV[3 * i + 2] = v[2];
+    SMAG[i] = STARS[4 * i + 2] / 100; SCOL[i] = colorOf(STARS[4 * i + 3] / 100);
+}
+const toVecs = (flat) => { const n = flat.length / 2, o = new Float64Array(n * 3); for (let k = 0; k < n; k++) { const v = A.vec(flat[2 * k] / 100, flat[2 * k + 1] / 100); o[3 * k] = v[0]; o[3 * k + 1] = v[1]; o[3 * k + 2] = v[2]; } return o; };
+const LV = {}, BV = {};
+Object.entries(LINES).forEach(([id, ls]) => { LV[id] = ls.map(toVecs); });
+Object.entries(BOUNDS).forEach(([id, ls]) => { BV[id] = ls.map(toVecs); });
+const CINFO = {};
+CONST.forEach(([id, name, latin, rank, ra, dec]) => { (CINFO[id] ||= { id, name, latin, rank, labels: [] }).labels.push(A.vec(ra, dec)); });
+const NAMEDV = NAMED.map(([ra, dec, mag, name, c]) => ({ v: A.vec(ra / 100, dec / 100), mag: mag / 100, name, c }));
+const DSOV = DSO.map(([ra, dec, name, c]) => ({ v: A.vec(ra / 100, dec / 100), name, c }));
+const NMW = MW.length / 3, MWV = new Float64Array(NMW * 3), MWL = new Uint8Array(NMW);
+for (let i = 0; i < NMW; i++) { const v = A.vec(MW[3 * i] / 100, MW[3 * i + 1] / 100); MWV.set(v, 3 * i); MWL[i] = MW[3 * i + 2]; }
+
+export const constellationName = (id) => (CINFO[id] && CINFO[id].name) || id;
+// In che costellazione cade una direzione J2000
+const constOfVec = (v) => { const [ra, dec] = A.radec(v); return A.constellationAt(ra, dec, ROMAN); };
+
+// --- proiezione (stereografica) ------------------------------------------------------------------------
+// camera: righe = destra, su, avanti (in Est/Nord/Su). Un punto davanti ha z > 0.
+const norm = (v) => { const r = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / r, v[1] / r, v[2] / r]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function cameraFrom(f, u) {
+    f = norm(f);
+    const d = dot(u, f);
+    u = norm([u[0] - d * f[0], u[1] - d * f[1], u[2] - d * f[2]]);
+    const r = cross(f, u);
+    return [r[0], r[1], r[2], u[0], u[1], u[2], f[0], f[1], f[2]];
+}
+const cameraAltAz = (alt, az) => {
+    const a = alt * RAD, z = az * RAD;
+    return cameraFrom([Math.cos(a) * Math.sin(z), Math.cos(a) * Math.cos(z), Math.sin(a)], [-Math.sin(a) * Math.sin(z), -Math.sin(a) * Math.cos(z), Math.cos(a)]);
+};
+function projector(K, S, cx, cy, zmin = -0.75) {
+    return (v, i = 0) => {
+        const x = K[0] * v[i] + K[1] * v[i + 1] + K[2] * v[i + 2], y = K[3] * v[i] + K[4] * v[i + 1] + K[5] * v[i + 2], z = K[6] * v[i] + K[7] * v[i + 1] + K[8] * v[i + 2];
+        if (z < zmin) return null;
+        const k = 2 / (1 + z);
+        return { x: cx + k * x * S, y: cy - k * y * S, z, k };
+    };
+}
+
+// --- disegni comuni -------------------------------------------------------------------------------------
+function moonPath(ctx, x, y, r, illum, ang) {   // ang = verso il Sole (radianti, sullo schermo)
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fillStyle = "rgba(60, 66, 84, 0.9)"; ctx.fill();
+    const rx = r * Math.abs(1 - 2 * illum);
+    ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+    ctx.ellipse(0, 0, rx, r, 0, Math.PI / 2, -Math.PI / 2, illum < 0.5);
+    ctx.fillStyle = "#f4f1e6"; ctx.fill();
+    ctx.restore();
+}
+const PLANET_COL = { Mercurio: "#e4d3b4", Venere: "#fff7dc", Marte: "#ff9466", Giove: "#ffe4b8", Saturno: "#f3dc94" };
+let glowSprite = null;
+function glow() {
+    if (glowSprite) return glowSprite;
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,0.45)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (glowSprite = c);
+}
+let mwSprite = null;
+function mwBlob() {
+    if (mwSprite) return mwSprite;
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(200,212,255,1)"); gr.addColorStop(0.5, "rgba(190,200,255,0.5)"); gr.addColorStop(1, "rgba(180,190,255,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (mwSprite = c);
+}
+const MW_ALPHA = [0, 0.03, 0.045, 0.06, 0.08, 0.1];
+
+// ==========================================================================================================
+// 1. SFONDO
+// ==========================================================================================================
+let bgState = null;
+export function startSkyBackground() {
+    const bg = document.getElementById("dynamic-background");
+    if (!bg || bgState) return;
+    const host = document.getElementById("night-sky") || bg;
+    const cv = document.createElement("canvas"); cv.className = "sky-bg-canvas";
+    const svg = document.createElementNS(SVGNS, "svg"); svg.setAttribute("class", "sky-bg-svg"); svg.setAttribute("aria-hidden", "true");
+    host.appendChild(cv); host.appendChild(svg);
+    bgState = { cv, svg, w: 0, h: 0 };
+    let first = true;
+    const draw = (force) => {
+        // la barra del browser sul telefono cambia l'altezza mentre scorri: ridisegno solo se cambia davvero
+        const w = window.innerWidth, h = window.innerHeight;
+        const hh = w === bgState.w ? Math.max(h, bgState.h) : h;
+        if (!force && w === bgState.w && Math.abs(hh - bgState.h) < 120) return;
+        bgState.w = w; bgState.h = hh;
+        try { drawBackground(cv, svg, Date.now(), w, hh, first && navigator.onLine !== false); bg.classList.add("real-sky"); }
+        catch (e) { console.warn("Cielo di sfondo non disegnato:", e); }
+        first = false;
+    };
+    draw(true);
+    setInterval(() => draw(true), 5 * 60000);
+    let rt = 0;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => draw(false), 400); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(true); });
+}
+
+function drawBackground(cv, svg, t, w, h, animate) {
+    const mobile = w <= 768;
+    const S = Math.max(w, h) / 4, cx = w / 2, cy = h / 2;   // l'orizzonte tocca il lato più lungo
+    const Hm = A.j2000ToHorizon(t, PLACE);
+    const C = [-1, 0, 0, 0, 1, 0, 0, 0, 1];                 // guardo in su: destra = Ovest, su = Nord
+    const K = A.mmul(C, Hm), P = projector(K, S, cx, cy, -0.02);
+    // canvas: Via Lattea e stelle deboli
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "lighter";
+    const blob = mwBlob();
+    for (let i = 0; i < NMW; i++) {
+        const p = P(MWV, 3 * i); if (!p) continue;
+        const r = p.k * S * 4.6 * RAD;
+        ctx.globalAlpha = MW_ALPHA[MWL[i]] * clamp(p.z * 5, 0, 1);
+        ctx.drawImage(blob, p.x - r, p.y - r, 2 * r, 2 * r);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    const lim = mobile ? 4.6 : 5.2;
+    for (let i = 0; i < NS; i++) {
+        const m = SMAG[i]; if (m <= 3.6) continue; if (m > lim) break;
+        const p = P(SV, 3 * i); if (!p || p.z < 0) continue;
+        if (p.x < -2 || p.y < -2 || p.x > w + 2 || p.y > h + 2) continue;
+        ctx.globalAlpha = (0.35 + (lim - m) * 0.35) * clamp(p.z * 4, 0.2, 1);
+        ctx.fillStyle = SCOL[i];
+        ctx.beginPath(); ctx.arc(p.x, p.y, 0.45 + (lim - m) * 0.32, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // svg: figure, stelle luminose, nomi, Luna e pianeti
+    const out = [];
+    const f1 = (x) => x.toFixed(1);
+    let li = 0;
+    Object.entries(LV).forEach(([id, polys]) => {
+        let d = "";
+        polys.forEach(arr => {
+            let prev = null;
+            for (let k = 0; k < arr.length / 3; k++) {
+                const p = P(arr, 3 * k);
+                if (p && p.z > 0 && prev) d += `M${f1(prev.x)} ${f1(prev.y)}L${f1(p.x)} ${f1(p.y)}`;
+                prev = p && p.z > 0 ? p : null;
+            }
+        });
+        if (d) out.push(`<path class="sky-line" pathLength="1" style="animation-delay:${(0.4 + (li++ % 7) * 0.18).toFixed(2)}s" d="${d}"/>`);
+    });
+    let tw = 0;
+    for (let i = 0; i < NS; i++) {
+        const m = SMAG[i]; if (m > 3.6) break;
+        const p = P(SV, 3 * i); if (!p || p.z < 0) continue;
+        if (p.x < -4 || p.y < -4 || p.x > w + 4 || p.y > h + 4) continue;
+        const r = clamp(0.9 + (3.8 - m) * 0.55, 0.9, 3.4) * (mobile ? 0.9 : 1);
+        const cls = ["sky-star"]; let style = "";
+        if (m < 1.3) cls.push("sky-bright");
+        if (m < 2.2 && tw < 24) { cls.push("sky-tw"); style = ` style="--d:${(3 + (i % 5) * 0.7).toFixed(1)}s;animation-delay:${((i * 0.37) % 4).toFixed(2)}s"`; tw++; }
+        out.push(`<circle class="${cls.join(" ")}"${style} cx="${f1(p.x)}" cy="${f1(p.y)}" r="${r.toFixed(2)}" fill="${SCOL[i]}" opacity="${clamp(0.55 + p.z, 0.55, 1).toFixed(2)}"/>`);
+    }
+    // nomi delle costellazioni (le più note), senza sovrapporli
+    const boxes = [];
+    const free = (b) => !boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    Object.values(CINFO).sort((a, b) => a.rank - b.rank).forEach(c => {
+        if (c.rank > (mobile ? 2 : 3)) return;
+        c.labels.forEach(v => {
+            const p = P(v); if (!p || p.z < 0.12) return;
+            const wd = c.name.length * 6.4 + 6, b = { x: p.x - wd / 2, y: p.y - 9, w: wd, h: 14 };
+            if (b.x < 4 || b.x + b.w > w - 4 || b.y < 50 || b.y + b.h > h - 4 || !free(b)) return;
+            boxes.push(b);
+            out.push(`<text class="sky-name" x="${f1(p.x)}" y="${f1(p.y)}" text-anchor="middle">${esc(c.name)}</text>`);
+        });
+    });
+    // Luna e pianeti
+    const sys = A.solarSystem(t, PLACE);
+    const sun = sys.find(b => b.kind === "sole");
+    sys.forEach(b => {
+        if (b.kind === "sole") return;
+        const v = A.mul(C, b.enu); if (v[2] < 0.02) return;
+        const k = 2 / (1 + v[2]), x = cx + k * v[0] * S, y = cy - k * v[1] * S;
+        if (x < 0 || y < 0 || x > w || y > h) return;
+        if (b.kind === "luna") {
+            const r = mobile ? 6 : 8, ill = b.phase.illum;
+            const sv = A.mul(C, sun.enu), ang = Math.atan2(-(sv[1] - v[1]), sv[0] - v[0]);
+            const rx = r * Math.abs(1 - 2 * ill);
+            out.push(`<g class="sky-moon" transform="translate(${f1(x)} ${f1(y)}) rotate(${f1(ang * DEG)})"><circle r="${r}" fill="rgba(70,76,96,0.85)"/>`
+                + `<path fill="#f3efe2" d="M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${f1(rx)} ${r} 0 0 ${ill < 0.5 ? 0 : 1} 0 ${-r}Z"/></g>`);
+            out.push(`<text class="sky-planet-name" x="${f1(x)}" y="${f1(y + r + 12)}" text-anchor="middle">Luna</text>`);
+        } else if (b.mag < 1.6) {
+            const r = clamp(2.2 + (1 - b.mag) * 0.6, 1.8, 4);
+            out.push(`<circle class="sky-planet" cx="${f1(x)}" cy="${f1(y)}" r="${r.toFixed(1)}" fill="${PLANET_COL[b.name]}"/>`);
+            out.push(`<text class="sky-planet-name" x="${f1(x + r + 4)}" y="${f1(y + 3)}">${b.name}</text>`);
+        }
+    });
+    svg.setAttribute("width", w); svg.setAttribute("height", h); svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.classList.toggle("sky-anim", !!animate);
+    svg.innerHTML = out.join("");
+}
+
+// ==========================================================================================================
+// 2. MAPPA DEL CIELO
+// ==========================================================================================================
+const LAYERS_DEF = [["lines", "Figure"], ["names", "Nomi"], ["bounds", "Confini"], ["mw", "Via Lattea"], ["ground", "Terreno"]];
+const loadLayers = () => { try { return { lines: 1, names: 1, bounds: 0, mw: 1, ground: 1, ...JSON.parse(localStorage.getItem("skyLayers") || "{}") }; } catch (e) { return { lines: 1, names: 1, bounds: 0, mw: 1, ground: 1 }; } };
+const CARD = [["N", 0], ["NE", 45], ["E", 90], ["SE", 135], ["S", 180], ["SO", 225], ["O", 270], ["NO", 315]];
+const brightness = (m) => m < 0.5 ? "tra le più luminose del cielo" : m < 1.5 ? "molto luminosa" : m < 3 ? "si vede bene" : m < 4.5 ? "debole" : "si vede solo con il cielo molto buio";
+const dsoKind = (n) => /Nebulosa/.test(n) ? "Nebulosa" : /Galassia/.test(n) ? "Galassia" : "Ammasso di stelle";
+const normTxt = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const fmtWhen = (ms) => new Date(ms).toLocaleString("it-IT", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+let map = null;   // stato della mappa aperta
+
+export function openSkyMap() {
+    if (map) return;
+    const el = document.createElement("div");
+    el.className = "sky-map";
+    el.innerHTML = `<canvas class="sky-canvas"></canvas><div class="sky-aim"></div>
+        <div class="sky-top">
+            <button type="button" class="sky-btn" data-act="close" title="Chiudi"><i class="bi bi-x-lg"></i></button>
+            <div class="sky-title"><b>Cielo sopra Feltre</b><span class="sky-when"></span></div>
+            <button type="button" class="sky-btn" data-act="search" title="Cerca"><i class="bi bi-search"></i></button>
+            <button type="button" class="sky-btn" data-act="layers" title="Cosa mostrare e ora"><i class="bi bi-sliders"></i></button>
+        </div>
+        <div class="sky-panel sky-search" hidden><input type="search" class="sky-q" placeholder="Cerca una costellazione, una stella, un pianeta…" autocomplete="off"><div class="sky-results"></div></div>
+        <div class="sky-panel sky-layers" hidden>
+            <div class="sky-panel-title">Cosa mostrare</div>
+            <div class="sky-chips">${LAYERS_DEF.map(([k, l]) => `<button type="button" class="sky-chip" data-layer="${k}">${l}</button>`).join("")}</div>
+            <div class="sky-panel-title mt-2">Giorno e ora</div>
+            <div class="d-flex gap-2 flex-wrap align-items-center"><input type="datetime-local" class="sky-dt">
+                <button type="button" class="sky-chip" data-act="tonight">Stasera alle 21</button></div>
+        </div>
+        <div class="sky-info" hidden></div>
+        <div class="sky-bottom">
+            <div class="sky-looking"></div>
+            <div class="sky-tools">
+                <button type="button" class="sky-chip" data-act="compass" hidden><i class="bi bi-compass"></i> Punta il telefono</button>
+                <div class="sky-time"><button type="button" class="sky-chip" data-act="minus">−1 h</button><button type="button" class="sky-chip" data-act="now">Adesso</button><button type="button" class="sky-chip" data-act="plus">+1 h</button></div>
+            </div>
+        </div>`;
+    document.body.appendChild(el);
+    document.body.classList.add("sky-open");
+    const portrait = window.innerHeight > window.innerWidth;
+    map = { el, cv: el.querySelector(".sky-canvas"), az: 180, alt: 35, fov: portrait ? 80 : 100, live: true, t: Date.now(),
+        compass: null, layers: loadLayers(), sel: null, frame: 0, anim: null, pointers: new Map(), timer: 0, last: null };
+    if ("DeviceOrientationEvent" in window && (navigator.maxTouchPoints || 0) > 0) el.querySelector("[data-act=compass]").hidden = false;
+    refreshLayerChips();
+    try { history.pushState({ ...(history.state || {}), sky: true }, "", location.href); } catch (e) { /* niente */ }
+    bindMap();
+    resizeMap();
+    map.timer = setInterval(() => { if (map && map.live) requestRender(); }, 20000);
+    requestRender();
+}
+
+export function closeSkyMap(fromBack = false) {
+    if (!map) return;
+    stopCompass();
+    clearInterval(map.timer);
+    window.removeEventListener("resize", resizeMap);
+    window.removeEventListener("popstate", onPop);
+    window.removeEventListener("keydown", onKey);
+    map.el.remove();
+    document.body.classList.remove("sky-open");
+    map = null;
+    if (!fromBack && history.state && history.state.sky) { try { history.back(); } catch (e) { /* niente */ } }
+}
+const onPop = (e) => { if (map && !(e.state && e.state.sky)) closeSkyMap(true); };
+const onKey = (e) => {
+    if (!map) return;
+    if (e.key === "Escape") { const open = map.el.querySelector(".sky-panel:not([hidden]), .sky-info:not([hidden])"); if (open) { hidePanels(); } else closeSkyMap(); }
+};
+
+function resizeMap() {
+    if (!map) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight;
+    map.cv.width = Math.round(w * dpr); map.cv.height = Math.round(h * dpr);
+    map.cv.style.width = w + "px"; map.cv.style.height = h + "px";
+    map.dpr = dpr; map.w = w; map.h = h;
+    requestRender();
+}
+function requestRender() { if (map && !map.frame) map.frame = requestAnimationFrame(() => { if (!map) return; map.frame = 0; renderMap(); }); }
+const mapTime = () => map.live ? Date.now() : map.t;
+const camOf = () => map.compass && map.compass.C ? map.compass.C : cameraAltAz(map.alt, map.az);
+const scaleOf = () => Math.min(map.w, map.h) / 2 / (2 * Math.tan(map.fov * RAD / 4));
+
+function posText(enu) {
+    const [alt, az] = A.altAz(enu);
+    if (alt < -0.5) return "adesso è sotto l'orizzonte";
+    return `a ${A.directionName(az)}, alta ${Math.round(alt)}° sull'orizzonte`;
+}
+
+function renderMap() {
+    const { w, h, dpr, layers } = map, ctx = map.cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const t = mapTime(), Hm = A.j2000ToHorizon(t, PLACE), C = camOf(), K = A.mmul(C, Hm);
+    const S = scaleOf(), cx = w / 2, cy = h / 2, P = projector(K, S, cx, cy);
+    map.last = { t, Hm, C, K, S, cx, cy, P, pts: [] };
+    const sunAlt = A.sunAltitude(t, PLACE);
+    // cielo: notte, crepuscolo o giorno
+    const day = clamp((sunAlt + 12) / 18, 0, 1);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, `rgb(${Math.round(5 + 25 * day)}, ${Math.round(8 + 50 * day)}, ${Math.round(20 + 80 * day)})`);
+    g.addColorStop(1, `rgb(${Math.round(12 + 50 * day)}, ${Math.round(18 + 70 * day)}, ${Math.round(36 + 90 * day)})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    const starAlpha = 1 - 0.55 * day;
+    // Via Lattea
+    if (layers.mw) {
+        ctx.globalCompositeOperation = "lighter";
+        const blob = mwBlob();
+        for (let i = 0; i < NMW; i++) {
+            const p = P(MWV, 3 * i); if (!p) continue;
+            const r = p.k * S * 4.6 * RAD;
+            if (p.x < -r || p.y < -r || p.x > w + r || p.y > h + r) continue;
+            ctx.globalAlpha = MW_ALPHA[MWL[i]] * 0.9 * starAlpha;
+            ctx.drawImage(blob, p.x - r, p.y - r, 2 * r, 2 * r);
+        }
+        ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+    }
+    // costellazione al centro del mirino
+    const fwd = [C[6], C[7], C[8]];
+    const centerJ = A.mul(A.transpose(Hm), fwd);
+    const looking = constOfVec(centerJ);
+    map.looking = looking;
+    const poly = (arr, close) => {
+        let prev = null, first = null;
+        for (let k = 0; k < arr.length / 3; k++) {
+            const p = P(arr, 3 * k);
+            if (p && prev && Math.hypot(p.x - prev.x, p.y - prev.y) < Math.max(w, h)) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); }
+            if (k === 0) first = p;
+            prev = p;
+        }
+        if (close && prev && first && Math.hypot(first.x - prev.x, first.y - prev.y) < Math.max(w, h)) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(first.x, first.y); }
+    };
+    // confini
+    if (layers.bounds) {
+        ctx.beginPath(); Object.values(BV).forEach(rs => rs.forEach(r => poly(r, true)));
+        ctx.strokeStyle = "rgba(150, 170, 220, 0.22)"; ctx.lineWidth = 0.8; ctx.setLineDash([3, 4]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (BV[looking]) {
+        ctx.beginPath(); BV[looking].forEach(r => poly(r, true));
+        ctx.strokeStyle = "rgba(255, 210, 120, 0.55)"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // figure
+    if (layers.lines) {
+        ctx.beginPath(); Object.entries(LV).forEach(([id, ls]) => { if (id !== looking) ls.forEach(a => poly(a, false)); });
+        ctx.strokeStyle = `rgba(120, 170, 255, ${0.42 * (0.6 + 0.4 * starAlpha)})`; ctx.lineWidth = 1; ctx.stroke();
+        if (LV[looking]) { ctx.beginPath(); LV[looking].forEach(a => poly(a, false)); ctx.strokeStyle = "rgba(170, 215, 255, 0.95)"; ctx.lineWidth = 1.8; ctx.stroke(); }
+    }
+    // stelle
+    const zoom = clamp(Math.pow(90 / map.fov, 0.35), 0.75, 2.2);
+    const lim = clamp(4.7 + 1.6 * Math.log2(90 / map.fov), 4.2, 5.5) - 2.5 * day;
+    const gl = glow();
+    for (let i = 0; i < NS; i++) {
+        const m = SMAG[i]; if (m > lim) break;
+        const p = P(SV, 3 * i); if (!p) continue;
+        if (p.x < -6 || p.y < -6 || p.x > w + 6 || p.y > h + 6) continue;
+        const r = clamp((0.55 + (5.8 - m) * 0.5) * zoom, 0.5, 7);
+        ctx.globalAlpha = starAlpha * clamp(0.45 + (lim - m) * 0.35, 0.35, 1);
+        if (m < 1.5) { const gr = r * 4.5; ctx.drawImage(gl, p.x - gr, p.y - gr, 2 * gr, 2 * gr); }
+        ctx.fillStyle = SCOL[i];
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 2 * Math.PI); ctx.fill();
+        if (m < 4) map.last.pts.push({ kind: "stella", x: p.x, y: p.y, i, m });
+    }
+    ctx.globalAlpha = 1;
+    // oggetti famosi
+    DSOV.forEach(o => {
+        const p = P(o.v); if (!p || map.fov > 140) return;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 2 * Math.PI); ctx.strokeStyle = "rgba(255, 200, 230, 0.55)"; ctx.setLineDash([2, 2]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+        map.last.pts.push({ kind: "dso", x: p.x, y: p.y, o, pr: 2 });
+    });
+    // Sole, Luna, pianeti
+    const sys = A.solarSystem(t, PLACE), sun = sys[0];
+    const sunC = A.mul(C, sun.enu);
+    sys.forEach(b => {
+        const v = A.mul(C, b.enu); if (v[2] < -0.75) return;
+        const k = 2 / (1 + v[2]), x = cx + k * v[0] * S, y = cy - k * v[1] * S;
+        if (x < -30 || y < -30 || x > w + 30 || y > h + 30) return;
+        if (b.kind === "sole") {
+            const r = Math.max(9, k * S * 0.27 * RAD);
+            ctx.drawImage(gl, x - r * 4, y - r * 4, r * 8, r * 8);
+            ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = "#ffe36e"; ctx.fill();
+        } else if (b.kind === "luna") {
+            const r = Math.max(8, k * S * 0.26 * RAD);
+            moonPath(ctx, x, y, r, b.phase.illum, Math.atan2(-(sunC[1] - v[1]), sunC[0] - v[0]));
+        } else {
+            const r = clamp((1.8 + (1.5 - b.mag) * 0.7) * zoom, 2, 6.5);
+            ctx.globalAlpha = 0.9; ctx.drawImage(gl, x - r * 3.5, y - r * 3.5, r * 7, r * 7); ctx.globalAlpha = 1;
+            ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = PLANET_COL[b.name]; ctx.fill();
+        }
+        map.last.pts.push({ kind: b.kind, x, y, b, pr: 3 });
+    });
+    // terreno
+    const n = [C[2], C[5], C[8]];   // "su" nel sistema della camera
+    if (layers.ground) {
+        ctx.beginPath();
+        if (Math.abs(n[2]) < 1e-4) {   // orizzonte dritto che passa per il centro
+            const d = [n[0], -n[1]], L = 4 * Math.max(w, h), tx = -d[1], ty = d[0];
+            ctx.moveTo(cx + tx * L, cy + ty * L); ctx.lineTo(cx - tx * L, cy - ty * L);
+            ctx.lineTo(cx - tx * L - d[0] * L, cy - ty * L - d[1] * L); ctx.lineTo(cx + tx * L - d[0] * L, cy + ty * L - d[1] * L); ctx.closePath();
+            ctx.fillStyle = "rgba(10, 20, 14, 0.94)"; ctx.fill();
+        } else {
+            const hx = cx + S * 2 * n[0] / n[2], hy = cy - S * 2 * n[1] / n[2], hr = S * 2 / Math.abs(n[2]);
+            if (n[2] > 0) { ctx.rect(0, 0, w, h); ctx.arc(hx, hy, hr, 0, 2 * Math.PI, true); ctx.fillStyle = "rgba(10, 20, 14, 0.94)"; ctx.fill("evenodd"); }
+            else { ctx.arc(hx, hy, hr, 0, 2 * Math.PI); ctx.fillStyle = "rgba(10, 20, 14, 0.94)"; ctx.fill(); }
+            ctx.beginPath(); ctx.arc(hx, hy, hr, 0, 2 * Math.PI); ctx.strokeStyle = "rgba(140, 190, 140, 0.55)"; ctx.lineWidth = 1.2; ctx.stroke();
+        }
+    }
+    const visibleAt = (enu) => !layers.ground || A.altAz(enu)[0] > -0.3;
+    // nomi
+    const boxes = [];
+    const free = (b) => !boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    const label = (txt, x, y, font, color, center = true, force = false) => {
+        ctx.font = font;
+        const wd = ctx.measureText(txt).width, b = { x: center ? x - wd / 2 : x, y: y - 11, w: wd, h: 14 };
+        if (b.y < 66 || b.y > h - 165) return;   // non sotto la barra in alto né sotto il riquadro in basso
+        if (!force && (!free(b) || b.x < 2 || b.x + b.w > w - 2)) return;
+        boxes.push(b); ctx.fillStyle = color; ctx.textAlign = center ? "center" : "left"; ctx.fillText(txt, x, y);
+    };
+    const enuOf = (v) => A.mul(Hm, v);
+    sys.forEach(b => {
+        const pt = map.last.pts.find(q => q.b === b); if (!pt || !visibleAt(b.enu)) return;
+        label(b.name, pt.x + (b.kind === "pianeta" ? 8 : 0), pt.y + (b.kind === "pianeta" ? 4 : 22), "600 12px system-ui, sans-serif", b.kind === "sole" ? "#ffe36e" : b.kind === "luna" ? "#f4f1e6" : "#ffd59a", b.kind !== "pianeta");
+    });
+    if (layers.names) {
+        const info = CINFO[looking];
+        if (info) info.labels.forEach(v => { const p = P(v); if (p && visibleAt(enuOf(v))) label(info.name, p.x, p.y, "italic 600 15px Georgia, serif", "#d7ebff", true, true); });
+        Object.values(CINFO).sort((a, b) => a.rank - b.rank).forEach(c => {
+            if (c.id === looking || (map.fov > 110 && c.rank > 2)) return;
+            c.labels.forEach(v => { const p = P(v); if (p && visibleAt(enuOf(v))) label(c.name, p.x, p.y, "italic 13px Georgia, serif", "rgba(130, 180, 255, 0.85)"); });
+        });
+        const ml = map.fov > 110 ? 1.0 : map.fov > 60 ? 2.0 : 9;
+        NAMEDV.forEach(s => {
+            if (s.mag > ml) return;
+            const p = P(s.v); if (!p || !visibleAt(enuOf(s.v))) return;
+            label(s.name, p.x + 7, p.y - 5, "12px system-ui, sans-serif", "rgba(255, 255, 255, 0.78)", false);
+        });
+        if (map.fov <= 140) DSOV.forEach(o => { const p = P(o.v); if (p && visibleAt(enuOf(o.v))) label(o.name, p.x, p.y + 18, "11px system-ui, sans-serif", "rgba(255, 200, 230, 0.75)"); });
+    }
+    // punti cardinali sull'orizzonte
+    CARD.forEach(([lbl, az]) => {
+        const v = A.mul(C, A.enuFromAltAz(0, az)); if (v[2] < -0.6) return;
+        const k = 2 / (1 + v[2]), x = cx + k * v[0] * S, y = cy - k * v[1] * S;
+        if (x < 0 || x > w || y < 0 || y > h) return;
+        ctx.font = lbl.length === 1 ? "700 16px system-ui, sans-serif" : "600 12px system-ui, sans-serif";
+        ctx.textAlign = "center"; ctx.fillStyle = lbl.length === 1 ? "#ffcf6b" : "rgba(255, 207, 107, 0.7)";
+        ctx.fillText(lbl, x, y - 8);
+    });
+    // in alto e in basso
+    const when = map.el.querySelector(".sky-when");
+    const dayTxt = sunAlt > 0 ? " · è giorno: le stelle ci sono ma il Sole non le fa vedere" : sunAlt > -12 ? " · crepuscolo" : "";
+    when.textContent = (map.live ? `Adesso, ${new Date(t).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : fmtWhen(t)) + dayTxt;
+    map.el.querySelector("[data-act=now]").classList.toggle("on", map.live);
+    const [calt0, caz] = A.altAz(fwd), calt = Math.round(calt0);
+    const ci = CINFO[looking];
+    map.el.querySelector(".sky-looking").innerHTML = ci ? `<span class="sky-looking-lbl">${calt0 < -0.5 && layers.ground ? "Sotto l'orizzonte" : "Stai guardando"}</span>
+        <b>${esc(ci.name)}</b> <span class="sky-latin">${esc(ci.latin)}</span>
+        <span class="sky-dir">${A.directionName(caz)} · ${calt === 0 ? "sull'orizzonte" : calt > 0 ? `${calt}° sopra l'orizzonte` : `${-calt}° sotto l'orizzonte`}</span>` : "";
+}
+
+// --- interazione ------------------------------------------------------------------------------------------
+function bindMap() {
+    const { el, cv } = map;
+    window.addEventListener("resize", resizeMap);
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    el.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-act], [data-layer], [data-go]");
+        if (!b) return;
+        if (b.dataset.layer) { map.layers[b.dataset.layer] = map.layers[b.dataset.layer] ? 0 : 1; try { localStorage.setItem("skyLayers", JSON.stringify(map.layers)); } catch (err) { /* niente */ } refreshLayerChips(); requestRender(); return; }
+        if (b.dataset.go !== undefined) { goTo(searchItems()[+b.dataset.go]); return; }
+        const act = b.dataset.act;
+        if (act === "close") closeSkyMap();
+        else if (act === "search") togglePanel(".sky-search");
+        else if (act === "layers") { togglePanel(".sky-layers"); syncDt(); }
+        else if (act === "now") { map.live = true; requestRender(); syncDt(); }
+        else if (act === "minus" || act === "plus") { map.t = mapTime() + (act === "plus" ? 1 : -1) * 3600000; map.live = false; requestRender(); syncDt(); }
+        else if (act === "tonight") { const d = new Date(); d.setHours(21, 0, 0, 0); map.t = d.getTime(); map.live = false; requestRender(); syncDt(); }
+        else if (act === "compass") { if (map.compass) stopCompass(true); else startCompass(); }
+        else if (act === "info-close") hideInfo();
+        else if (act === "center" && map.sel) goTo(map.sel);
+    });
+    el.querySelector(".sky-dt").addEventListener("change", (e) => { const v = Date.parse(e.target.value); if (Number.isFinite(v)) { map.t = v; map.live = false; requestRender(); } });
+    el.querySelector(".sky-q").addEventListener("input", renderResults);
+    // trascinare, allargare, toccare
+    cv.addEventListener("pointerdown", (e) => {
+        cv.setPointerCapture(e.pointerId);
+        map.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        map.anim = null;
+        if (map.pointers.size === 1) map.tap = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
+        else { map.tap = null; const [a, b] = [...map.pointers.values()]; map.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: map.fov }; }
+    });
+    cv.addEventListener("pointermove", (e) => {
+        const p = map.pointers.get(e.pointerId); if (!p) return;
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        if (map.pointers.size >= 2 && map.pinch) {
+            const [a, b] = [...map.pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (d > 10) { map.fov = clamp(map.pinch.fov * map.pinch.d / d, 8, 180); requestRender(); }
+            return;
+        }
+        if (map.tap && Math.hypot(e.clientX - map.tap.x, e.clientY - map.tap.y) > 8) map.tap.moved = true;
+        if (map.tap && !map.tap.moved) return;
+        if (map.compass) stopCompass(true);
+        const degPx = DEG / scaleOf();   // gradi per pixel al centro
+        map.az = (map.az - dx * degPx / Math.max(Math.cos(map.alt * RAD), 0.25) + 360) % 360;
+        map.alt = clamp(map.alt + dy * degPx, -60, 90);
+        requestRender();
+    });
+    const up = (e) => {
+        map.pointers.delete(e.pointerId);
+        if (map.pointers.size < 2) map.pinch = null;
+        if (map.tap && !map.tap.moved && Date.now() - map.tap.t < 600 && map.pointers.size === 0) onTap(e.clientX, e.clientY);
+        if (map.pointers.size === 0) map.tap = null;
+    };
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", (e) => { map.pointers.delete(e.pointerId); map.tap = null; map.pinch = null; });
+    cv.addEventListener("wheel", (e) => { e.preventDefault(); map.fov = clamp(map.fov * Math.exp(e.deltaY * 0.0012), 8, 180); requestRender(); }, { passive: false });
+}
+function refreshLayerChips() { map.el.querySelectorAll("[data-layer]").forEach(b => b.classList.toggle("on", !!map.layers[b.dataset.layer])); }
+function syncDt() {
+    const t = new Date(mapTime()), pad = (x) => String(x).padStart(2, "0");
+    const dt = map.el.querySelector(".sky-dt");
+    if (dt) dt.value = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+function hidePanels() { map.el.querySelectorAll(".sky-panel, .sky-info").forEach(p => { p.hidden = true; }); map.sel = null; }
+function togglePanel(sel) {
+    const p = map.el.querySelector(sel), open = p.hidden;
+    hidePanels();
+    p.hidden = !open;
+    if (open && sel === ".sky-search") { renderResults(); setTimeout(() => p.querySelector("input").focus(), 50); }
+}
+function hideInfo() { map.el.querySelector(".sky-info").hidden = true; map.sel = null; }
+
+// cosa c'è in un punto dello schermo
+function onTap(x, y) {
+    const L = map.last; if (!L) return;
+    let best = null, bd = 1e9;
+    L.pts.forEach(q => {
+        const d = Math.hypot(q.x - x, q.y - y) - (q.pr || 0) * 6 + (q.kind === "stella" ? q.m * 2 : 0);
+        const lim = q.kind === "stella" ? (NAMEDV.length && q.m < 2 ? 26 : 16) : 30;
+        if (Math.hypot(q.x - x, q.y - y) < lim && d < bd) { bd = d; best = q; }
+    });
+    let item;
+    if (best && best.kind === "stella") {
+        const i = best.i, v = [SV[3 * i], SV[3 * i + 1], SV[3 * i + 2]];
+        const nm = NAMEDV.find(s => dot(s.v, v) > Math.cos(0.05 * RAD));
+        item = { kind: "stella", name: nm ? nm.name : null, v, mag: SMAG[i] };
+    } else if (best && best.kind === "dso") item = { kind: "dso", name: best.o.name, v: best.o.v };
+    else if (best) item = { kind: best.kind, name: best.b.name, b: best.b };
+    else {   // la costellazione in quel punto
+        const X = (x - L.cx) / L.S, Y = -(y - L.cy) / L.S, r2 = X * X + Y * Y;
+        const pc = [4 * X / (4 + r2), 4 * Y / (4 + r2), (4 - r2) / (4 + r2)];
+        const enu = A.mul(A.transpose(L.C), pc), v = A.mul(A.transpose(L.Hm), enu);
+        item = { kind: "costellazione", id: constOfVec(v), tapEnu: enu };
+    }
+    showInfo(item);
+}
+function enuOfItem(it) {
+    const L = map.last, t = mapTime();
+    if (it.b) { const b = A.solarSystem(t, PLACE).find(x => x.name === it.b.name); return b ? b.enu : it.b.enu; }
+    if (it.v) return A.mul(L.Hm, it.v);
+    if (it.kind === "costellazione") { const c = CINFO[it.id]; return A.mul(L.Hm, c.labels[0]); }
+    return null;
+}
+function showInfo(it) {
+    map.sel = it;
+    const box = map.el.querySelector(".sky-info");
+    const enu = enuOfItem(it);
+    let title = "", sub = "", more = "";
+    if (it.kind === "stella") {
+        const c = constOfVec(it.v);
+        title = it.name || "Stella";
+        sub = `Stella nella costellazione: <b>${esc(constellationName(c))}</b>`;
+        more = `Luminosità: ${brightness(it.mag)} (magnitudine ${it.mag.toFixed(1).replace(".", ",")}).`;
+    } else if (it.kind === "dso") {
+        title = it.name; sub = `${dsoKind(it.name)} nella costellazione: <b>${esc(constellationName(constOfVec(it.v)))}</b>`;
+        more = /Galassia/.test(it.name) ? "Un'altra galassia, a 2,5 milioni di anni luce: col cielo buio si vede come una macchiolina." : "Col binocolo si vede molto meglio.";
+    } else if (it.kind === "pianeta") {
+        title = it.name; sub = "Pianeta"; more = `Non brilla di luce sua: riflette quella del Sole. Luminosità: ${brightness(A.planetMag(it.name, mapTime()))}.`;
+    } else if (it.kind === "luna") {
+        const ph = A.moonPhase(mapTime());
+        title = "Luna"; sub = `Illuminata al ${Math.round(ph.illum * 100)}% · ${ph.illum > 0.97 ? "luna piena" : ph.illum < 0.03 ? "luna nuova" : ph.waxing ? "crescente" : "calante"}`;
+    } else if (it.kind === "sole") {
+        title = "Sole"; sub = "La nostra stella"; more = "<b>Non guardarlo mai direttamente</b>, e mai col binocolo.";
+    } else if (it.kind === "costellazione") {
+        const c = CINFO[it.id] || { name: it.id, latin: it.id };
+        title = c.name; sub = `Costellazione · in latino <i>${esc(c.latin)}</i>`;
+        const stars = NAMEDV.filter(s => s.c === it.id).map(s => s.name);
+        if (stars.length) more = `Stelle principali: ${stars.slice(0, 4).map(esc).join(", ")}.`;
+    }
+    box.innerHTML = `<button type="button" class="sky-btn sky-info-x" data-act="info-close" title="Chiudi"><i class="bi bi-x"></i></button>
+        <div class="sky-info-title">${esc(title)}</div><div class="sky-info-sub">${sub}</div>
+        ${enu ? `<div class="sky-info-pos"><i class="bi bi-geo-alt"></i> ${posText(enu)}</div>` : ""}
+        ${more ? `<div class="sky-info-more">${more}</div>` : ""}
+        <button type="button" class="sky-chip mt-2" data-act="center"><i class="bi bi-crosshair"></i> Centra</button>`;
+    map.el.querySelectorAll(".sky-panel").forEach(p => { p.hidden = true; });
+    box.hidden = false;
+}
+
+// porta il mirino su un oggetto (girando piano)
+function goTo(it) {
+    if (!it || !map) return;
+    if (map.compass) stopCompass(true);
+    const enu = enuOfItem(it); if (!enu) return;
+    const [alt, az] = A.altAz(enu);
+    const a0 = map.alt, z0 = map.az, dz = ((az - z0 + 540) % 360) - 180, a1 = clamp(alt, -60, 90), t0 = performance.now();
+    map.anim = true;
+    const step = (now) => {
+        if (!map || !map.anim) return;
+        const k = Math.min(1, (now - t0) / 700), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        map.alt = a0 + (a1 - a0) * e; map.az = (z0 + dz * e + 360) % 360;
+        renderMap();
+        if (k < 1) requestAnimationFrame(step); else map.anim = null;
+    };
+    requestAnimationFrame(step);
+    map.el.querySelectorAll(".sky-panel").forEach(p => { p.hidden = true; });
+    showInfo(it);
+}
+
+// --- cerca -------------------------------------------------------------------------------------------------
+let itemsCache = null;
+function searchItems() {
+    if (itemsCache) return itemsCache;
+    const items = [];
+    ["Luna", ...A.PLANETS, "Sole"].forEach(n => items.push({ kind: n === "Luna" ? "luna" : n === "Sole" ? "sole" : "pianeta", name: n, b: { name: n } }));
+    Object.values(CINFO).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).forEach(c => items.push({ kind: "costellazione", id: c.id, name: c.name, alt: c.latin, rank: c.rank }));
+    NAMEDV.forEach(s => items.push({ kind: "stella", name: s.name, v: s.v, mag: s.mag, alt: constellationName(s.c) }));
+    DSOV.forEach(o => items.push({ kind: "dso", name: o.name, v: o.v, alt: constellationName(o.c) }));
+    return (itemsCache = items);
+}
+const KIND = { costellazione: "Costellazione", stella: "Stella", pianeta: "Pianeta", luna: "", sole: "", dso: "" };
+function renderResults() {
+    const q = normTxt(map.el.querySelector(".sky-q").value.trim());
+    const items = searchItems();
+    const list = items.map((it, i) => ({ it, i })).filter(({ it }) => !q || normTxt(it.name).includes(q) || (it.alt && normTxt(it.alt).includes(q)));
+    const top = q ? list.slice(0, 40) : list.filter(({ it }) => (it.kind !== "costellazione" || it.rank === 1) && (it.kind !== "stella" || it.mag < 1)).slice(0, 40);
+    map.el.querySelector(".sky-results").innerHTML = top.map(({ it, i }) => {
+        const enu = enuOfItem(it), up = enu && A.altAz(enu)[0] > 0;
+        return `<button type="button" class="sky-res" data-go="${i}"><b>${esc(it.name)}</b><span>${esc([KIND[it.kind] || (it.kind === "dso" ? dsoKind(it.name) : ""), it.alt].filter(Boolean).join(" · "))}</span>
+            <small class="${up ? "up" : ""}">${up ? "in cielo adesso" : "sotto l'orizzonte"}</small></button>`;
+    }).join("") || `<div class="sky-empty">Niente con questo nome.</div>`;
+}
+
+// --- bussola: punta il telefono --------------------------------------------------------------------------
+async function startCompass() {
+    try {
+        if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+            const r = await DeviceOrientationEvent.requestPermission();
+            if (r !== "granted") { notify("Senza il permesso per i sensori la mappa non può seguire il telefono.", "warning"); return; }
+        }
+    } catch (e) { notify("Non riesco a usare i sensori del telefono.", "warning"); return; }
+    const ev = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+    const c = { ev, f: null, u: null, C: null, got: false, warned: false };
+    c.handler = (e) => onOrient(e, c);
+    window.addEventListener(ev, c.handler);
+    map.compass = c;
+    map.el.querySelector("[data-act=compass]").classList.add("on");
+    hideInfo();
+    setTimeout(() => {
+        if (map && map.compass === c && !c.got) { stopCompass(); notify("Questo telefono non ha la bussola, o il browser non la fa usare. Trascina la mappa con il dito.", "warning", { duration: 7000 }); }
+    }, 2500);
+    notify("Alza il telefono verso il cielo: la mappa segue dove punti. Se sbaglia direzione, muovi il telefono a forma di 8 per sistemare la bussola.", "info", { duration: 6000 });
+}
+function stopCompass(keepView = false) {
+    if (!map || !map.compass) return;
+    const c = map.compass;
+    window.removeEventListener(c.ev, c.handler);
+    if (keepView && c.C) { const [alt, az] = A.altAz([c.C[6], c.C[7], c.C[8]]); map.alt = alt; map.az = az; }
+    map.compass = null;
+    map.el.querySelector("[data-act=compass]").classList.remove("on");
+    requestRender();
+}
+function onOrient(e, c) {
+    if (e.beta == null || e.gamma == null) return;
+    let alpha = e.alpha;
+    if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) alpha = 360 - e.webkitCompassHeading;   // iPhone
+    else if (alpha == null) return;
+    else if (c.ev === "deviceorientation" && e.absolute !== true && !c.warned) { c.warned = true; notify("La bussola di questo telefono non dice dov'è il Nord: la direzione potrebbe essere sbagliata.", "warning", { duration: 6000 }); }
+    c.got = true;
+    const a = alpha * RAD, b = e.beta * RAD, g = e.gamma * RAD;
+    const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+    // dal telefono a Est / Nord / Su (W3C: R = Rz(alpha) Rx(beta) Ry(gamma))
+    const R = [cA * cG - sA * sB * sG, -cB * sA, cG * sA * sB + cA * sG,
+        cG * sA + cA * sB * sG, cA * cB, sA * sG - cA * cG * sB,
+        -cB * sG, sB, cB * cG];
+    const ang = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * RAD;
+    const upDev = [Math.sin(ang), Math.cos(ang), 0];          // il lato alto dello schermo, nel telefono
+    let f = A.mul(R, [0, 0, -1]), u = A.mul(R, upDev);      // la fotocamera guarda dietro lo schermo
+    if (c.f) {   // un po' di morbidezza contro i tremolii
+        const k = 0.25;
+        f = norm(c.f.map((x, i) => x + (f[i] - x) * k)); u = norm(c.u.map((x, i) => x + (u[i] - x) * k));
+    }
+    c.f = f; c.u = u; c.C = cameraFrom(f, u);
+    requestRender();
+}
+
+// per le prove
+export const _test = { cameraAltAz, constOfVec, get map() { return map; } };

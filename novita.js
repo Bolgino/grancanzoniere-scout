@@ -9,10 +9,14 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 27;
+export const APP_VERSION = 28;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 28, date: "30 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-stars", title: "Il cielo vero sopra Feltre", text: "Lo sfondo ora è il cielo di Feltre in questo momento: le costellazioni giuste al posto giusto, con la Via Lattea, la Luna e i pianeti.", guide: "cielo" },
+        { who: "tutti", icon: "bi-compass", title: "Mappa del cielo", text: "Nel menu: \"Mappa del cielo\". Ti guardi intorno col dito, il mirino ti dice che costellazione stai guardando, tocchi una stella per sapere cos'è. Con \"Punta il telefono\" segue il telefono alzato verso il cielo.", guide: "cielo" },
+    ] },
     { v: 27, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-stars", title: "Ultime aggiunte in un tasto", text: "Nella pagina iniziale le ultime aggiunte stanno chiuse: tocca il tasto per vederle. Sul tasto c'è quante sono nuove.", guide: "cercare" },
         { who: "capi", icon: "bi-circle-fill", title: "Pallini nuovi", text: "Accanto a ogni canzone: verde = nessuna segnalazione, giallo = senza accordi, rosso = segnalata. Sotto ogni sezione i conti.", guide: "segnalazioni" },
