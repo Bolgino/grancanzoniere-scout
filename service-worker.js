@@ -1,4 +1,4 @@
-const CACHE_NAME = "canzoniere-dynamic-v19";
+const CACHE_NAME = "canzoniere-dynamic-v20";
 
 // File dell'app (sempre aggiornati quando c'è rete)
 const APP_FILES = [
@@ -13,7 +13,7 @@ const APP_FILES = [
   "./editor-sync.js",
   "./chord-suggest.js",
   "./guide.js",
-  "./novita.js",
+  "./novita.js", "./backup-auto.js",
   "./chords.js",
   "./tags.js",
   "./qr.js",

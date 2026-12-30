@@ -8,6 +8,7 @@ import "./select-menu.js";   // menu a tendina tutti con lo stesso stile
 import "./editor-sync.js";   // testo e anteprima affiancati: righe allineate, doppio tocco porta al testo
 import "./chord-suggest.js"; // scrivendo [ propone gli accordi già usati nella canzone
 import "./novita.js";        // dopo un aggiornamento: riquadro con le novità (per livello)
+import { initBackup, maybeAutoBackup, listBackups, makeBackup, readBackup, backupState, BACKUP_RULES, BACKUP_DAYS, BACKUP_KEEP } from "./backup-auto.js";
 import "./guide.js";         // il punto di domanda: guida dell'app
 import { chordInfo, guitarVoicings, ukuleleVoicings, chordDiagramSvg, capoOptions, pianoChordSvg } from "./chords.js";
 import { TAG_GROUPS, TAG_LABEL, ALL_TAGS, suggestTags } from "./tags.js";
@@ -111,6 +112,7 @@ const app = initializeApp(firebaseConfig);
 // Collegamento al database: se la rete del telefono blocca la connessione "in streaming" (succede con alcuni
 // operatori e Wi-Fi) Firebase passa da solo a un'altra modalità, così scalette e diretta arrivano subito.
 const db = (() => { try { return initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch (e) { return getFirestore(app); } })();
+initBackup({ db, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, orderBy, limit });   // backup settimanale (backup-auto.js)
 const auth = getAuth(app);
 
 // --- REGISTRO DELLE MODIFICHE: tutte le scritture sul database passano da qui -----------------------------
@@ -356,6 +358,7 @@ enableMultiTabIndexedDbPersistence(db)
           document.body.classList.toggle('super-admin', isSuperAdmin);
           // novità dall'ultima volta (dopo che la pagina si è sistemata; per i capi anche le loro)
           setTimeout(() => { if (window.checkNews) window.checkNews(!!isAdmin); }, 1500);
+          if (isAdmin) setTimeout(runAutoBackup, 6000);   // backup settimanale (se non è già stato provato)
           // --------------------------------------
           
           const btnLogin = document.getElementById('btnLoginBtn');
@@ -395,7 +398,7 @@ enableMultiTabIndexedDbPersistence(db)
           }
 
           // Le proposte dopo le canzoni: al superadmin servono le canzoni già caricate per il conteggio
-          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); });
+          loadData().then(() => { if (isAdmin) { proposalsReady = loadProposals(); loadReports(); } handleStartupLink(); watchSetlists(); setTimeout(notifyNewSongsSinceLastVisit, 2500); setTimeout(runAutoBackup, 6000); });
       });
   });
 window.loadData = loadData;
@@ -4145,7 +4148,84 @@ window.openSongDoctorView = () => {
         if (first) doctorFilter = first;
     }
     renderSongDoctor();
+    renderBackupBox();
 };
+
+// --- BACKUP AUTOMATICI (in Controllo canzoni) ----------------------------------------------------------
+let backupList = [];
+async function renderBackupBox() {
+    const box = document.getElementById("doctorBackups");
+    if (!box) return;
+    const head = `<div class="backup-head"><i class="bi bi-shield-check"></i><div><b>Backup automatici</b>
+        <div class="small text-white-50">Ogni ${BACKUP_DAYS} giorni, quando un capo apre l'app, il canzoniere si salva da solo nel database. Si tengono gli ultimi ${BACKUP_KEEP}.</div></div>
+        <button type="button" class="btn btn-sm btn-outline-light ms-auto" onclick="window.backupNow()"><i class="bi bi-cloud-arrow-up me-1"></i>Fai adesso</button></div>`;
+    const rulesBox = `<div class="backup-rules"><p class="mb-2">Il database non permette ancora di salvare i backup. Nella console di Firebase, in <b>Firestore → Regole</b>, aggiungi dentro <code>match /databases/{database}/documents</code>:</p>
+        <pre class="rules-snippet">${escapeHtml(BACKUP_RULES)}</pre><button type="button" class="btn btn-sm btn-outline-light" onclick="window.copyBackupRules()"><i class="bi bi-clipboard me-1"></i>Copia la regola</button></div>`;
+    box.innerHTML = `<div class="backup-box">${head}<div class="backup-rows small text-white-50">Carico...</div></div>`;
+    try {
+        backupList = await listBackups();
+        const rows = backupList.map(b => `<div class="backup-row">
+            <div><b>${escapeHtml(fmtDate(b.at))}</b><div class="small text-white-50">${b.count} canzoni · ${b.auto ? "automatico" : "fatto a mano"}</div></div>
+            <div class="d-flex gap-1 ms-auto">
+                <button type="button" class="btn btn-sm btn-outline-light" onclick="window.downloadAutoBackup('${b.id}')" title="Scarica il file"><i class="bi bi-download"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-warning" onclick="window.restoreAutoBackup('${b.id}')" title="Rimetti i testi di questo backup"><i class="bi bi-arrow-counterclockwise"></i></button>
+            </div></div>`).join("");
+        box.querySelector(".backup-rows").outerHTML = `<div class="backup-rows">${rows || '<div class="small text-white-50">Nessun backup ancora: il primo si fa da solo all\'apertura, oppure con "Fai adesso".</div>'}</div>`;
+    } catch (e) {
+        const denied = /permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`);
+        box.querySelector(".backup-rows").outerHTML = denied ? rulesBox : `<div class="backup-rows small text-danger">Non riesco a leggere i backup: ${escapeHtml(e.message || String(e))}</div>`;
+    }
+}
+window.copyBackupRules = () => copyText(BACKUP_RULES).then(() => notify("Regola copiata: incollala nelle regole di Firestore", "success"));
+window.backupNow = async () => {
+    if (!isAdmin) return;
+    document.getElementById("loadingOverlay").style.display = "flex";
+    try {
+        const b = await makeBackup(allSongs, allSections, false);
+        notify(`Backup fatto: ${b.count} canzoni.`, "success");
+    } catch (e) {
+        if (/permission|insufficient/i.test(`${e.code || ""} ${e.message || ""}`)) notify("Il database non permette ancora di salvare i backup: guarda la regola in Controllo canzoni.", "warning", { duration: 8000 });
+        else notify("Backup non riuscito: " + e.message, "danger");
+    } finally {
+        document.getElementById("loadingOverlay").style.display = "none";
+        renderBackupBox();
+    }
+};
+window.downloadAutoBackup = async (id) => {
+    const b = backupList.find(x => x.id === id);
+    if (!b) return;
+    try {
+        const data = await readBackup(b);
+        const stamp = new Date(b.at).toISOString().slice(0, 16).replace(/[:T]/g, "-");
+        downloadJson(data.songs, `backup-canzoniere-${stamp}.json`);   // stesso formato di "Backup" (si può usare con "Ripristina")
+        showToast(`Backup di ${data.songs.length} canzoni scaricato`, "success");
+    } catch (e) { showToast("Non riesco a leggere il backup: " + e.message, "danger"); }
+};
+window.restoreAutoBackup = async (id) => {
+    const b = backupList.find(x => x.id === id);
+    if (!b) return;
+    let data;
+    try { data = await readBackup(b); } catch (e) { return showToast("Non riesco a leggere il backup: " + e.message, "danger"); }
+    const changed = data.songs.filter(x => { const s = allSongs.find(y => y.id === x.id); return s && (s.lyrics || "") !== x.lyrics; });
+    if (!changed.length) return showToast("I testi sono già uguali a quelli del backup", "info");
+    window.confirmModal(`Rimettere il testo del ${fmtDate(b.at)} in ${changed.length} ${changed.length === 1 ? "canzone" : "canzoni"}? Le versioni di adesso restano nella cronologia di ogni canzone.`, async () => {
+        document.getElementById("loadingOverlay").style.display = "flex";
+        try {
+            await writeLyricsInChunks(changed.map(x => ({ id: x.id, lyrics: x.lyrics })));
+            showToast(`${changed.length} canzoni ripristinate`, "success");
+        } catch (e) { showToast("Errore ripristino: " + e.message, "danger"); }
+        finally { document.getElementById("loadingOverlay").style.display = "none"; refreshDoctor(); }
+    });
+};
+// all'apertura, per i capi: backup se l'ultimo ha più di una settimana
+let autoBackupTried = false;
+function runAutoBackup() {
+    if (!isAdmin || autoBackupTried || navigator.onLine === false || !allSongs.length) return;
+    autoBackupTried = true;
+    maybeAutoBackup(() => allSongs, () => allSections).then(b => {
+        if (b) notify(`Backup settimanale del canzoniere fatto (${b.count} canzoni). Lo trovi in Controllo canzoni.`, "success", { duration: 5000 });
+    });
+}
 
 window.setDoctorFilter = (code) => { doctorFilter = code; renderSongDoctor(); };
 
