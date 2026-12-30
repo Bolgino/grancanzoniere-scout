@@ -271,6 +271,8 @@ let mLogin, mAddSong, mAddSection, mEditSection, mEditSongMeta, mConfirm, mExpor
 window.addEventListener('load', () => {
     startLoaderAnimation();
     manageDynamicBackgrounds();
+    // il cielo vero sopra Feltre (cielo.js): prende il posto delle costellazioni disegnate a mano, che restano se non si carica
+    setTimeout(() => import("./cielo.js").then(m => m.startSkyBackground()).catch(e => console.warn("Cielo non caricato:", e)), 200);
     
     // Inizializzazione Modali Bootstrap
     mLogin = new bootstrap.Modal(document.getElementById('loginModal'));
@@ -2233,6 +2235,8 @@ window.goBackToList = () => {
 window.changeTone=(d)=>{currentTranspose+=d;document.getElementById("toneDisplay").innerText=currentTranspose>0?"+"+currentTranspose:String(currentTranspose);window.renderPreview();};
 window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSize+d));window.renderPreview();};
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
+// Mappa del cielo (cielo.js), dal menu
+window.openSkyMap = () => import("./cielo.js").then(m => m.openSkyMap()).catch(e => notify("Non riesco ad aprire la mappa del cielo: " + e.message, "danger"));
 // --- SOLO ACCORDI SOPRA (capi, editor) -------------------------------------------------------------------
 // Nasconde il testo con le [ ] e lascia l'anteprima larga: si sistemano le canzoni trascinando gli accordi
 // (editor-sync.js). La scelta resta su questo telefono. Doppio tocco sull'anteprima: torna il testo con le [ ].

@@ -92,6 +92,18 @@ const TOPICS = [
         </ul>`,
     },
     {
+        id: "cielo", icon: "bi-stars", title: "Il cielo sopra Feltre", views: [],
+        body: `<ul>
+            <li>Lo <b>sfondo</b> dell'app è il cielo vero sopra Feltre in questo momento: al centro c'è il punto sopra la tua testa, in alto il Nord, a sinistra l'Est (come una carta del cielo tenuta sopra la testa). Si aggiorna da solo.</li>
+            <li>Menu ${k("bi-list")} → <b>Mappa del cielo</b>: trascina col dito per guardarti intorno, allarga o stringi con due dita (o con la rotellina).</li>
+            <li>Il mirino al centro dice <b>che costellazione stai guardando</b> e dove (direzione e altezza sull'orizzonte). La sua figura si illumina e i confini sono tratteggiati.</li>
+            <li>Tocca una stella, un pianeta, la Luna o un punto del cielo: ti dice cos'è e dov'è adesso. ${k("bi-crosshair", "Centra")} ce la porta in mezzo.</li>
+            <li>${k("bi-compass", "Punta il telefono")}: alza il telefono verso il cielo e la mappa segue dove punti. Se la direzione è sbagliata, muovi il telefono a forma di 8 per sistemare la bussola.</li>
+            <li>${k("bi-search")} cerca costellazioni, stelle e pianeti; ${k("", "−1 h")} ${k("", "Adesso")} ${k("", "+1 h")} e ${k("bi-sliders")} cambiano giorno e ora (anche "Stasera alle 21") e cosa mostrare: figure, nomi, confini, Via Lattea, terreno.</li>
+            <li>Funziona anche senza internet.</li>
+        </ul>`,
+    },
+    {
         id: "strumenti", icon: "bi-tools", title: "Preferiti, accordatore, statistiche, offline", views: ["view-stats"],
         body: `<ul>
             <li>${k("bi-star")} <b>Preferiti</b>: salvati su questo telefono; menu → <i>I miei preferiti</i>.</li>

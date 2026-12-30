@@ -1485,3 +1485,72 @@ body.user-admin.editor-preview-only #previewArea .chord-span[data-o] { cursor: g
     background: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.4); color: #ffe7a3; font-size: .92rem; }
 .song-warning > .bi { color: #ffc107 !important; font-size: 1.2rem; margin-top: 1px; }
 .song-warning-item { margin-top: 2px; }
+
+/* --- CIELO VERO SOPRA FELTRE (cielo.js) --- */
+#dynamic-background.real-sky .constellation-wrapper,
+#dynamic-background.real-sky #night-stars-container,
+#dynamic-background.real-sky .milky-way { display: none !important; }
+.sky-bg-canvas, .sky-bg-svg { position: absolute; top: 0; left: 0; pointer-events: none; }
+.sky-line { fill: none; stroke: rgba(255, 255, 255, 0.28); stroke-width: 0.8px; stroke-linecap: round; }
+.sky-anim .sky-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: drawLines 4s ease-out forwards; }
+.sky-anim .sky-star, .sky-anim .sky-planet, .sky-anim .sky-moon { opacity: 0; animation: fadeIn 1.2s forwards; }
+.sky-bright { filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.85)); }
+.sky-tw { animation: skyTwinkle var(--d, 4s) infinite ease-in-out; }
+@keyframes skyTwinkle { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+.sky-name { fill: rgba(255, 255, 255, 0.5); font: italic 11px Georgia, serif; letter-spacing: 1px; }
+.sky-anim .sky-name, .sky-anim .sky-planet-name { opacity: 0; animation: fadeIn 2s forwards 2s; }
+.sky-planet { filter: drop-shadow(0 0 3px rgba(255, 220, 160, 0.9)); }
+.sky-planet-name { fill: rgba(255, 214, 150, 0.6); font: 10px system-ui, sans-serif; }
+.sky-moon { filter: drop-shadow(0 0 6px rgba(255, 250, 230, 0.6)); }
+@media (max-width: 768px) { .sky-tw { animation: none !important; } }
+
+/* Mappa del cielo */
+body.sky-open { overflow: hidden; }
+.sky-map { position: fixed; inset: 0; z-index: 1990; background: #050814; color: #e6ecf8; user-select: none; -webkit-user-select: none; }
+.sky-canvas { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.sky-canvas:active { cursor: grabbing; }
+.sky-aim { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
+    border: 1.5px solid rgba(255, 207, 107, 0.75); pointer-events: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.sky-aim::before, .sky-aim::after { content: ""; position: absolute; background: rgba(255, 207, 107, 0.75); }
+.sky-aim::before { left: 50%; top: -9px; width: 1.5px; height: 8px; margin-left: -0.75px; box-shadow: 0 43px 0 rgba(255, 207, 107, 0.75); }
+.sky-aim::after { top: 50%; left: -9px; height: 1.5px; width: 8px; margin-top: -0.75px; box-shadow: 43px 0 0 rgba(255, 207, 107, 0.75); }
+.sky-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    background: linear-gradient(rgba(5, 8, 20, 0.85), rgba(5, 8, 20, 0)); pointer-events: none; }
+.sky-top > * { pointer-events: auto; }
+.sky-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.sky-title b { font-size: 1.05rem; }
+.sky-when { font-size: .78rem; color: #aeb9d3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sky-btn { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(21, 29, 49, 0.85); color: #e6ecf8; display: inline-flex; align-items: center; justify-content: center; }
+.sky-btn:hover { background: rgba(35, 47, 78, 0.95); }
+.sky-chip { border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(21, 29, 49, 0.88); color: #e6ecf8; padding: 7px 13px; font-size: .86rem; font-weight: 600; white-space: nowrap; }
+.sky-chip.on { background: rgba(255, 207, 107, 0.2); border-color: rgba(255, 207, 107, 0.7); color: #ffe3a6; }
+.sky-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(rgba(5, 8, 20, 0), rgba(5, 8, 20, 0.88) 35%); pointer-events: none; }
+.sky-bottom > * { pointer-events: auto; }
+.sky-looking { text-align: center; margin-bottom: 10px; min-height: 3.2em; }
+.sky-looking-lbl { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: #ffcf6b; }
+.sky-looking b { font-size: 1.35rem; font-family: Georgia, serif; font-style: italic; }
+.sky-latin { color: #9fb0d4; font-size: .85rem; }
+.sky-dir { display: block; font-size: .8rem; color: #aeb9d3; }
+.sky-tools { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.sky-time { display: inline-flex; gap: 4px; }
+.sky-panel, .sky-info { position: absolute; left: 12px; right: 12px; top: calc(64px + env(safe-area-inset-top)); max-width: 460px; margin: 0 auto;
+    background: rgba(17, 24, 42, 0.96); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; padding: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
+.sky-panel[hidden], .sky-info[hidden] { display: none; }
+.sky-panel-title { font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; color: #9fb0d4; margin-bottom: 6px; }
+.sky-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sky-dt { background: #0d1426; color: #e6ecf8; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; padding: 6px 8px; color-scheme: dark; }
+.sky-q { width: 100%; background: #0d1426; color: #e6ecf8; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; }
+.sky-results { max-height: min(55vh, 420px); overflow-y: auto; display: grid; gap: 4px; }
+.sky-res { display: grid; grid-template-columns: 1fr auto; text-align: left; gap: 0 8px; padding: 8px 10px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.04); color: #e6ecf8; }
+.sky-res:hover { background: rgba(255, 255, 255, 0.09); }
+.sky-res span { grid-column: 1; font-size: .78rem; color: #9fb0d4; }
+.sky-res small { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: .72rem; color: #7d879c; }
+.sky-res small.up { color: #7ee2a8; }
+.sky-empty { color: #9fb0d4; font-size: .9rem; padding: 6px; }
+.sky-info { padding-right: 48px; }
+.sky-info-x { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; }
+.sky-info-title { font-size: 1.2rem; font-weight: 700; font-family: Georgia, serif; }
+.sky-info-sub { color: #c6d0e6; font-size: .9rem; }
+.sky-info-pos { margin-top: 6px; font-size: .88rem; color: #ffe3a6; }
+.sky-info-more { margin-top: 6px; font-size: .86rem; color: #aeb9d3; }
