@@ -2237,6 +2237,17 @@ window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSi
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
 // Mappa del cielo (cielo.js), dal menu
 window.openSkyMap = (opts) => import("./cielo.js").then(m => m.openSkyMap(opts)).catch(e => notify("Non riesco ad aprire la mappa del cielo: " + e.message, "danger"));
+// L'universo: curiosità del giorno, veglie alle stelle, carta del cielo da scaricare (universo.js); crediti e fonti (crediti.js)
+window.openUniverse = (opts) => import("./universo.js").then(m => m.openUniverse(opts)).catch(e => notify("Non riesco ad aprire questa pagina: " + e.message, "danger"));
+window.openCredits = () => import("./crediti.js").then(m => m.openCredits()).catch(e => notify("Non riesco ad aprire questa pagina: " + e.message, "danger"));
+// Canzoni che contengono parole che cominciano così (es. ["stell", "ciel"]): prima quelle col titolo giusto, poi le più "a tema"
+window.songsWithWords = (words, max = 12) => {
+    const rx = new RegExp(`(^|[^a-zà-ÿ])(${words.join("|")})`, "gi");
+    const count = (t) => (String(t || "").replace(/\[[^\]]*\]/g, "").match(rx) || []).length;
+    return allSongs.map(s => ({ s, t: count(s.title), n: count(s.lyrics) })).filter(x => x.t || x.n)
+        .sort((a, b) => b.t - a.t || b.n - a.n || String(a.s.title).localeCompare(String(b.s.title)))
+        .slice(0, max).map(x => ({ id: x.s.id, title: x.s.title, author: x.s.author }));
+};
 
 // --- LE CANZONI CHE SO SUONARE (so-suonare.js), dal menu -----------------------------------------------------
 // Scegli gli accordi che sai; si salvano sul telefono ("mieiAccordi"). Toccando una canzone si apre già pronta:

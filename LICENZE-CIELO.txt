@@ -22,3 +22,21 @@ Tabella per trovare la costellazione di un punto: N. G. Roman, "Identification o
 from a Position", PASP 99, 695 (1987), CDS VI/42.
 Elementi orbitali dei pianeti: E. M. Standish, "Keplerian Elements for Approximate Positions of the
 Major Planets" (JPL). Luna: formula breve dell'Astronomical Almanac.
+
+Distanze delle stelle (STAR_DIST in universo-dati.js)
+
+Le distanze delle stelle con il nome vengono dal catalogo Hipparcos dell'ESA, tramite il database HYG
+v4.1 di David Nash (https://github.com/astronexus/HYG-Database), con licenza Creative Commons
+Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). La tabella STAR_DIST è
+ricavata da quel database (parallasse convertita in anni luce e arrotondata) ed è distribuita con la
+stessa licenza CC BY-SA 4.0.
+
+Altre fonti dei dati del cielo (indicate da d3-celestial): stelle dalla raccolta XHIP (Anderson E.,
+Francis C., 2012, VizieR V/137D); figure delle costellazioni dalla pagina delle costellazioni IAU;
+confini da Davenhall A.C., Leggett S.K. (1989, VizieR VI/49); Via Lattea dal Milky Way Outline Catalog
+di José R. Vieira. Date degli sciami di stelle cadenti: calendario dell'International Meteor
+Organization (https://www.imo.net/resources/calendar/).
+
+Le curiosità sull'universo e le tracce delle veglie (universo-dati.js) sono testi scritti per l'app;
+ogni voce riporta la sua fonte (NASA, ESA, ESO, Chandra, LIGO, ecc.) con il link. Nell'app sono
+elencate tutte nel menu Aiuto e app, Crediti e fonti.

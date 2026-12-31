@@ -12,6 +12,8 @@
 // 4. "Stasera in cielo" (pagina iniziale, chiuso finché non lo tocchi): Luna, pianeti, tramonto e una costellazione da cercare.
 //    In più gli eventi: stelle cadenti (sciami), prossima Luna piena e nuova, pianeti nel periodo migliore,
 //    Luna vicina a un pianeta. Se c'è uno sciame vicino al picco lo dice già sul tasto chiuso.
+// 6. Carta del cielo da scaricare (PDF da stampare o immagine), per una data, un'ora e il posto scelto.
+//    Nelle schede di stelle, pianeti e oggetti c'è anche la distanza e da quanto tempo viaggia la luce.
 // 5. Nella mappa: "Trova il Nord" (guida passo passo alla Stella Polare, dal Grande Carro o da Cassiopea) e
 //    la luce rossa per la notte (non abbaglia e non fa perdere la vista al buio).
 // I conti sono in cielo-astro.js, i dati (stelle, figure, confini, nomi) in cielo-dati.js.
@@ -19,6 +21,7 @@
 import { STARS, CONST, LINES, BOUNDS, NAMED, DSO, MW, ROMAN } from "./cielo-dati.js";
 import * as A from "./cielo-astro.js";
 import { notify } from "./ui.js";
+import { STAR_DIST, DSO_DIST, factOfDay } from "./universo-dati.js";
 
 const RAD = Math.PI / 180, DEG = 180 / Math.PI;
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -354,6 +357,8 @@ export function openSkyMap(opts) {
             <div class="sky-panel-title mt-2">Giorno e ora</div>
             <div class="d-flex gap-2 flex-wrap align-items-center"><input type="datetime-local" class="sky-dt">
                 <button type="button" class="sky-chip" data-act="tonight">Stasera alle 21</button></div>
+            <div class="sky-panel-title mt-2">Carta del cielo</div>
+            <div class="sky-chips"><button type="button" class="sky-chip" data-act="chart-pdf"><i class="bi bi-file-earmark-pdf"></i> Scarica da stampare</button><button type="button" class="sky-chip" data-act="chart-png"><i class="bi bi-image"></i> Immagine</button></div>
         </div>
         <div class="sky-info" hidden></div>
         <div class="sky-panel sky-guide" hidden></div>
@@ -383,7 +388,8 @@ export function openSkyMap(opts) {
     resizeMap();
     map.timer = setInterval(() => { if (map && map.live) requestRender(); }, 20000);
     requestRender();
-    if (opts && opts.target) { renderMap(); goTo(opts.target); }
+    if (opts && typeof opts.onClose === "function") map.onClose = opts.onClose;
+    if (opts && opts.target) { renderMap(); goTo(findTarget(opts.target)); }
     if (opts && opts.guide) { renderMap(); startNorthGuide(); }
 }
 
@@ -396,8 +402,23 @@ export function closeSkyMap(fromBack = false) {
     window.removeEventListener("keydown", onKey);
     map.el.remove();
     document.body.classList.remove("sky-open");
+    const after = map.onClose;
     map = null;
-    if (!fromBack && history.state && history.state.sky) { try { history.back(); } catch (e) { /* niente */ } }
+    let done = false;
+    const run = () => { if (done || !after) return; done = true; try { after(); } catch (e) { console.error(e); } };
+    if (!fromBack && history.state && history.state.sky) {
+        // chi ha aperto la mappa riprende dopo il "torna indietro" (che chiude le finestre aperte)
+        if (after) { window.addEventListener("popstate", () => setTimeout(run, 0), { once: true }); setTimeout(run, 600); }
+        try { history.back(); } catch (e) { run(); }
+    } else run();
+}
+// Un oggetto da mostrare dato solo col nome ({ kind: "stella", name: "Vega" }): lo cerca tra quelli della mappa
+function findTarget(t) {
+    if (!t || t.v || t.b || t.kind === "costellazione") return t;
+    if (t.kind === "stella") { const s = NAMEDV.find(x => x.name === t.name); return s ? { kind: "stella", name: s.name, v: s.v, mag: s.mag } : null; }
+    if (t.kind === "dso") { const o = DSOV.find(x => x.name === t.name); return o ? { kind: "dso", name: o.name, v: o.v } : null; }
+    if (["pianeta", "luna", "sole"].includes(t.kind)) return { kind: t.kind, name: t.name, b: { name: t.name } };
+    return t;
 }
 const onPop = (e) => { if (map && !(e.state && e.state.sky)) closeSkyMap(true); };
 const onKey = (e) => {
@@ -625,6 +646,12 @@ function bindMap() {
         else if (act === "compass") { if (map.compass) stopCompass(true); else startCompass(); }
         else if (act === "info-close") hideInfo();
         else if (act === "center" && map.sel) goTo(map.sel);
+        else if (act === "chart-pdf" || act === "chart-png") {
+            const fmt = act === "chart-pdf" ? "pdf" : "png";
+            downloadSkyChart({ t: mapTime(), style: fmt === "pdf" ? "print" : (map.red ? "print" : "dark"), format: fmt })
+                .then(() => notify("Carta del cielo scaricata: è il cielo dell'ora che vedi nella mappa.", "success"))
+                .catch(err => notify("Non riesco a fare la carta: " + err.message, "danger"));
+        }
         else if (act === "red") { map.red = !map.red; map.el.classList.toggle("sky-red", map.red); try { localStorage.setItem("skyRed", map.red ? "1" : "0"); } catch (err) { /* niente */ } requestRender(); }
         else if (act === "north") startNorthGuide();
         else if (act === "guide-next") { map.guide.step++; showGuideStep(); }
@@ -748,14 +775,19 @@ function showInfo(it) {
         title = it.name || "Stella";
         sub = `Stella nella costellazione: <b>${esc(constellationName(c))}</b>`;
         more = `Luminosità: ${brightness(it.mag)} (magnitudine ${it.mag.toFixed(1).replace(".", ",")}).`;
+        if (it.name && STAR_DIST[it.name]) more += `<br>${distText(STAR_DIST[it.name], mapTime())}`;
     } else if (it.kind === "dso") {
         title = it.name; sub = `${dsoKind(it.name)} nella costellazione: <b>${esc(constellationName(constOfVec(it.v)))}</b>`;
-        more = /Galassia/.test(it.name) ? "Un'altra galassia, a 2,5 milioni di anni luce: col cielo buio si vede come una macchiolina." : "Col binocolo si vede molto meglio.";
+        more = /Galassia/.test(it.name) ? "Un'altra galassia: col cielo buio si vede come una macchiolina." : "Col binocolo si vede molto meglio.";
+        if (DSO_DIST[it.name]) more += `<br>${distText(DSO_DIST[it.name][0], mapTime(), DSO_DIST[it.name][1].n)}`;
     } else if (it.kind === "pianeta") {
         title = it.name; sub = "Pianeta"; more = `Non brilla di luce sua: riflette quella del Sole. Luminosità: ${brightness(A.planetMag(it.name, mapTime()))}.`;
+        const d = A.planetVec(it.name, mapTime()).d, min = d * 499.005 / 60;   // 1 UA = 499 secondi luce
+        more += `<br>Adesso è a ${(d * 149.6).toFixed(0)} milioni di km: la sua luce ci mette ${min < 90 ? `${Math.round(min)} minuti` : `${(min / 60).toFixed(1).replace(".", ",")} ore`} ad arrivare.`;
     } else if (it.kind === "luna") {
         const ph = A.moonPhase(mapTime());
         title = "Luna"; sub = `Illuminata al ${Math.round(ph.illum * 100)}% · ${ph.illum > 0.97 ? "luna piena" : ph.illum < 0.03 ? "luna nuova" : ph.waxing ? "crescente" : "calante"}`;
+        more = `È a circa ${(Math.round(A.moonOfDate(mapTime()).dist * 6.378) * 1000).toLocaleString("it-IT")} km: la sua luce arriva in poco più di un secondo.`;
     } else if (it.kind === "sole") {
         title = "Sole"; sub = "La nostra stella"; more = "<b>Non guardarlo mai direttamente</b>, e mai col binocolo.";
     } else if (it.kind === "costellazione") {
@@ -1010,6 +1042,192 @@ function drawGuide(ctx, Hm, C, S, cx, cy, w, h) {
     }
 }
 
+// Distanza in anni luce detta in modo semplice, con l'anno in cui è partita la luce
+function distText(ly, t, src) {
+    const year = new Date(t).getFullYear();
+    const fmt = (n) => n.toLocaleString("it-IT");
+    const from = src ? ` <span class="sky-src">(${esc(src)})</span>` : ` <span class="sky-src">(Hipparcos)</span>`;
+    if (ly >= 1e6) return `Distanza: circa ${fmt(ly / 1e6)} milioni di anni luce: la luce che vedi è partita ${fmt(ly / 1e6)} milioni di anni fa.${from}`;
+    if (ly > 1000 && !src) return `Distanza: più di 1000 anni luce (da così lontano la misura è incerta).${from}`;
+    const r = src ? ly : ly < 20 ? Math.round(ly * 10) / 10 : ly < 100 ? Math.round(ly) : Math.round(ly / 10) * 10;   // i numeri della NASA come sono
+    const left = Math.round(year - ly);
+    const when = ly < 3 ? "" : left > 0 ? `: la luce che vedi stanotte è partita intorno al ${left}` : `: la luce che vedi è partita circa ${fmt(Math.round(ly / 100) * 100)} anni fa`;
+    return `Distanza: circa ${fmt(r)} anni luce${when}.${from}`;
+}
+
+// --- CARTA DEL CIELO DA STAMPARE O SALVARE ------------------------------------------------------------
+// Il cielo sopra la testa a una data e ora: centro = zenit, bordo = orizzonte, N in alto ed E a sinistra
+// (come una carta tenuta sopra la testa). style "print" = sfondo bianco e stelle nere, "dark" = come la mappa.
+export function drawSkyChart(cv, { t = Date.now(), style = "print", size = 2000 } = {}) {
+    const W = size, R = size * 0.46, cx = W / 2, cy = W / 2, S = R / 2;
+    cv.width = W; cv.height = W;
+    const ctx = cv.getContext("2d");
+    const pr = style === "print";
+    const C = { bg: pr ? "#ffffff" : "#070b18", disc: pr ? "#ffffff" : "#0b1226", line: pr ? "#8e9bb8" : "#4f6aa8", grid: pr ? "#c9cfdb" : "#24304f",
+        star: pr ? "#000000" : null, name: pr ? "#2e3f74" : "#a9c6ff", sname: pr ? "#111111" : "#f2f4fa", planet: pr ? "#b04a00" : "#ffc98a", edge: pr ? "#222" : "#9fb0d4", mw: pr ? "rgba(120,130,160,1)" : "rgba(190,205,255,1)" };
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, W);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fillStyle = C.disc; ctx.fill(); ctx.clip();
+    const Hm = A.j2000ToHorizon(t, place), Cm = [-1, 0, 0, 0, 1, 0, 0, 0, 1];   // destra = Ovest, su = Nord
+    const P = projector(Hm, Cm, S, cx, cy, -0.05);
+    const k = size / 2000;
+    // Via Lattea
+    const blob = mwBlob();
+    if (pr) ctx.filter = "grayscale(1)";
+    for (let i = 0; i < NMW; i++) {
+        const p = P(MWV, 3 * i); if (!p || p.z < -0.02) continue;
+        const r = p.k * S * 4.6 * RAD;
+        ctx.globalAlpha = MW_ALPHA[MWL[i]] * (pr ? 0.55 : 0.9);
+        ctx.drawImage(blob, p.x - r, p.y - r, 2 * r, 2 * r);
+    }
+    ctx.filter = "none"; ctx.globalAlpha = 1;
+    // cerchi di altezza (30° e 60°)
+    ctx.strokeStyle = C.grid; ctx.lineWidth = 2 * k; ctx.setLineDash([10 * k, 10 * k]);
+    [30, 60].forEach(a => { const r = 2 * Math.tan((90 - a) * RAD / 2) * S; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.stroke(); });
+    ctx.setLineDash([]);
+    // figure
+    ctx.beginPath();
+    Object.values(LV).forEach(ls => ls.forEach(arr => {
+        let prev = null;
+        for (let j = 0; j < arr.length / 3; j++) {
+            const p = P(arr, 3 * j);
+            if (p && p.z > -0.02 && prev) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); }
+            prev = p && p.z > -0.02 ? p : null;
+        }
+    }));
+    ctx.strokeStyle = C.line; ctx.lineWidth = 2.2 * k; ctx.stroke();
+    // stelle fino alla magnitudine 5
+    for (let i = 0; i < NS; i++) {
+        const m = SMAG[i]; if (m > 5) break;
+        const p = P(SV, 3 * i); if (!p || p.z < 0) continue;
+        const r = clamp(1.3 + (5.2 - m) * 2.2, 1.3, 12) * k;
+        ctx.fillStyle = pr ? C.star : SCOL[i];
+        if (pr) { ctx.beginPath(); ctx.arc(p.x, p.y, r + 1.6 * k, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.fillStyle = C.star; }
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 2 * Math.PI); ctx.fill();
+    }
+    // nomi (costellazioni, stelle), senza sovrapporli
+    const boxes = [];
+    const free = (b) => !boxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    const label = (txt, x, y, font, color, align = "center") => {
+        ctx.font = font; const w = ctx.measureText(txt).width, h = parseInt(font.match(/(\d+)px/)[1], 10);
+        const b = { x: align === "center" ? x - w / 2 : x, y: y - h, w, h: h * 1.25 };
+        if (!free(b) || Math.hypot((b.x + w / 2) - cx, y - cy) > R - h) return;
+        boxes.push(b); ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(txt, x, y);
+    };
+    const sys = A.solarSystem(t, place), sun = sys[0];
+    sys.forEach(b => {
+        if (b.kind === "sole") return;
+        const v = A.mul(Cm, apparent(b.enu)); if (v[2] < 0.01) return;
+        const kk = 2 / (1 + v[2]), x = cx + kk * v[0] * S, y = cy - kk * v[1] * S;
+        if (b.kind === "luna") {
+            const sv = A.mul(Cm, apparent(sun.enu));
+            moonPath(ctx, x, y, 22 * k, b.phase.illum, Math.atan2(-(sv[1] - v[1]), sv[0] - v[0]));
+            if (pr) { ctx.beginPath(); ctx.arc(x, y, 22 * k, 0, 2 * Math.PI); ctx.strokeStyle = "#444"; ctx.lineWidth = 2 * k; ctx.stroke(); }
+            label("Luna", x, y + 52 * k, `700 ${28 * k | 0}px system-ui, sans-serif`, C.planet);
+        } else if (b.mag < 2) {
+            ctx.beginPath(); ctx.arc(x, y, 10 * k, 0, 2 * Math.PI); ctx.fillStyle = C.planet; ctx.fill();
+            ctx.beginPath(); ctx.arc(x, y, 16 * k, 0, 2 * Math.PI); ctx.strokeStyle = C.planet; ctx.lineWidth = 3 * k; ctx.stroke();
+            label(b.name, x + 24 * k, y + 9 * k, `700 ${28 * k | 0}px system-ui, sans-serif`, C.planet, "left");
+        }
+    });
+    NAMEDV.forEach(st => {
+        if (st.mag > 1.6 && !["Stella Polare", "Mizar", "Algol", "Mirfak", "Alpheratz", "Navi", "Dubhe", "Merak"].includes(st.name)) return;
+        const p = P(st.v); if (!p || p.z < 0.03) return;
+        label(st.name, p.x + 14 * k, p.y - 10 * k, `${24 * k | 0}px system-ui, sans-serif`, C.sname, "left");
+    });
+    Object.values(CINFO).sort((a, b) => a.rank - b.rank).forEach(c => c.labels.forEach(v => {
+        const p = P(v); if (!p || p.z < 0.05) return;
+        label(c.name.toUpperCase(), p.x, p.y, `italic ${(c.rank === 1 ? 27 : 23) * k | 0}px Georgia, serif`, C.name);
+    }));
+    ctx.restore();
+    // bordo, tacche ogni 10° e punti cardinali (fuori dal cerchio)
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.strokeStyle = C.edge; ctx.lineWidth = 4 * k; ctx.stroke();
+    for (let az = 0; az < 360; az += 10) {
+        const a = az * RAD, dx = -Math.sin(a), dy = -Math.cos(a), l = az % 45 === 0 ? 26 : 14;
+        ctx.beginPath(); ctx.moveTo(cx + dx * R, cy + dy * R); ctx.lineTo(cx + dx * (R + l * k), cy + dy * (R + l * k)); ctx.strokeStyle = C.edge; ctx.lineWidth = 3 * k; ctx.stroke();
+    }
+    CARD.forEach(([lbl, az]) => {
+        const a = az * RAD, dx = -Math.sin(a), dy = -Math.cos(a), rr = R + (lbl.length === 1 ? 62 : 54) * k;
+        ctx.font = lbl.length === 1 ? `800 ${48 * k | 0}px system-ui, sans-serif` : `700 ${30 * k | 0}px system-ui, sans-serif`;
+        ctx.fillStyle = pr ? "#111" : "#ffcf6b"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(lbl, cx + dx * rr, cy + dy * rr);
+    });
+    ctx.textBaseline = "alphabetic";
+    // scritte per i cerchi di altezza
+    ctx.font = `${20 * k | 0}px system-ui, sans-serif`; ctx.fillStyle = pr ? "#8590a8" : "#56658a"; ctx.textAlign = "left";
+    [30, 60].forEach(a => { const r = 2 * Math.tan((90 - a) * RAD / 2) * S; ctx.fillText(`${a}°`, cx + 6 * k, cy - r - 6 * k); });
+    return { t, place: { ...place } };
+}
+
+const pad2 = (n) => String(n).padStart(2, "0");
+// sulla carta, per chi usa la posizione del telefono, il posto è scritto solo al decimo di grado (~10 km): basta per il
+// cielo e non dice dove sei di preciso, se la carta viene condivisa
+const approxPlace = (p) => `circa ${Math.abs(p.lat).toFixed(1).replace(".", ",")}° ${p.lat >= 0 ? "N" : "S"}, ${Math.abs(p.lon).toFixed(1).replace(".", ",")}° ${p.lon >= 0 ? "E" : "O"}`;
+export function chartFileName(t, ext) {
+    const d = new Date(t);
+    const pl = (place.name || "dove-sei").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-");
+    return `cielo-${pl}-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.${ext}`;
+}
+// testi per la carta: titolo, data, cosa c'è stasera
+export function chartTexts(t) {
+    const when = new Date(t).toLocaleString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const ph = A.moonPhase(t);
+    const sys = A.solarSystem(t, place);
+    const moon = sys.find(b => b.kind === "luna");
+    const up = sys.filter(b => b.kind === "pianeta" && b.mag < 2 && A.altAz(b.enu)[0] > 0).map(b => `${b.name} (a ${A.directionName(A.altAz(b.enu)[1])})`);
+    const moonTxt = `Luna ${ph.illum > 0.97 ? "piena" : ph.illum < 0.03 ? "nuova" : ph.waxing ? "crescente" : "calante"}, illuminata al ${Math.round(ph.illum * 100)}%${A.altAz(moon.enu)[0] > 0 ? `, in cielo a ${A.directionName(A.altAz(moon.enu)[1])}` : ", sotto l'orizzonte"}.`;
+    const ev = skyEvents(t).filter(e => e.kind === "sciame" && e.important).map(e => e.text.replace(/<[^>]+>/g, ""));
+    return {
+        title: place.name ? `Il cielo sopra ${place.name}` : "Il cielo sopra di te",
+        sub: `${when.charAt(0).toUpperCase() + when.slice(1)} · ${place.name ? `${place.name} (${coordText(place)})` : approxPlace(place)}`,
+        how: "Come si usa: tieni la carta sopra la testa con la N verso nord. Il centro è il punto sopra di te, il bordo è l'orizzonte. Per guardare verso sud, girala in modo da avere la S in basso, davanti a te: E e O sono invertiti rispetto a una cartina perché guardi in su.",
+        sky: [moonTxt, up.length ? `Pianeti in cielo: ${up.join(", ")}.` : "Nessun pianeta luminoso in cielo a quest'ora."].concat(ev),
+        credits: "Stelle: catalogo Hipparcos (ESA) tramite d3-celestial di O. Frohn (BSD-3); figure e confini delle costellazioni: IAU; posizioni di Sole, Luna e pianeti calcolate dall'app. Fonti complete in GranCanzoniere, menu Crediti e fonti.",
+    };
+}
+function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+// format "pdf" (A4 da stampare) o "png"
+export async function downloadSkyChart({ t = Date.now(), style = "print", format = "pdf" } = {}) {
+    const cv = document.createElement("canvas");
+    drawSkyChart(cv, { t, style, size: format === "pdf" ? 2000 : 1600 });
+    const tx = chartTexts(t);
+    if (format === "pdf") {
+        if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("manca la libreria per i PDF (serve internet la prima volta)");
+        const doc = new window.jspdf.jsPDF({ format: "a4", orientation: "portrait", unit: "mm" });
+        const dark = style !== "print";
+        if (dark) { doc.setFillColor(7, 11, 24); doc.rect(0, 0, 210, 297, "F"); doc.setTextColor(235, 240, 250); } else doc.setTextColor(20, 24, 40);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.text(tx.title, 105, 16, { align: "center" });
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.text(tx.sub, 105, 23, { align: "center" });
+        doc.addImage(cv.toDataURL(dark ? "image/jpeg" : "image/png", 0.92), dark ? "JPEG" : "PNG", 17, 28, 176, 176);
+        let y = 212;
+        doc.setFontSize(10);
+        const para = (txt, bold) => { doc.setFont("helvetica", bold ? "bold" : "normal"); const lines = doc.splitTextToSize(txt, 180); doc.text(lines, 15, y); y += lines.length * 4.6 + 1.8; };
+        para(tx.how);
+        para("In cielo a quell'ora", true); y -= 1;
+        tx.sky.forEach(s => para(s));
+        doc.setFontSize(8); doc.setTextColor(dark ? 150 : 110, dark ? 160 : 115, dark ? 185 : 130);
+        const cr = doc.splitTextToSize(tx.credits, 180); doc.text(cr, 15, 287 - cr.length * 3.4);
+        doc.save(chartFileName(t, "pdf"));
+        return;
+    }
+    // immagine: carta con titolo sopra
+    const out = document.createElement("canvas"), W = cv.width, H = W + 260;
+    out.width = W; out.height = H;
+    const c = out.getContext("2d"), dark = style !== "print";
+    c.fillStyle = dark ? "#070b18" : "#ffffff"; c.fillRect(0, 0, W, H);
+    c.fillStyle = dark ? "#eef2fb" : "#141828"; c.textAlign = "center";
+    c.font = `800 ${W * 0.04 | 0}px system-ui, sans-serif`; c.fillText(tx.title, W / 2, W * 0.065);
+    c.font = `${W * 0.022 | 0}px system-ui, sans-serif`; c.fillText(tx.sub, W / 2, W * 0.105);
+    c.drawImage(cv, 0, 150);
+    c.font = `${W * 0.016 | 0}px system-ui, sans-serif`; c.fillStyle = dark ? "#8f9bb8" : "#5b6378";
+    c.fillText("Stelle: Hipparcos (ESA) via d3-celestial · costellazioni IAU · GranCanzoniere", W / 2, H - 30);
+    await new Promise((res) => out.toBlob((b) => { saveBlob(b, chartFileName(t, "png")); res(); }, "image/png"));
+}
+
 // --- STASERA IN CIELO (pagina iniziale) ---------------------------------------------------------------
 // Costellazioni facili da trovare a occhio nudo, con come riconoscerle
 const EASY = {
@@ -1202,6 +1420,7 @@ export function renderTonight() {
     box.innerHTML = `${toggle}
         <div class="tonight-body">
             <div class="tonight-where">${esc(place.name ? `Cielo di ${place.name}` : "Cielo di dove sei")}${sun ? ` · ${sun}` : ""}</div>
+            <button type="button" class="tonight-fact" data-tonight="fact"><i class="bi bi-lightbulb"></i><span class="tonight-fact-t"><span>Oggi scopri</span><b>${esc(factOfDay().fact.title)}</b></span><i class="bi bi-chevron-right"></i></button>
             <div class="tonight-row">${moonIcon(info.moon.illum, info.moon.waxing, 12)}<div><b>${info.moon.name}</b>, illuminata al ${Math.round(info.moon.illum * 100)}%<div class="small">${info.moon.when}</div></div></div>
             <div class="tonight-row"><i class="bi bi-globe2"></i><div><b>Pianeti</b>${info.planets.length
                 ? info.planets.map(p => `<div class="small"><b>${p.name}</b> · ${p.when}, a ${p.dir}</div>`).join("")
@@ -1211,6 +1430,8 @@ export function renderTonight() {
             <div class="d-flex flex-wrap gap-2 mt-2">
                 ${info.find ? `<button type="button" class="btn btn-sm btn-outline-light" data-tonight="find"><i class="bi bi-crosshair me-1"></i>Mostrala nella mappa</button>` : ""}
                 <button type="button" class="btn btn-sm btn-outline-light" data-tonight="map"><i class="bi bi-stars me-1"></i>Mappa del cielo</button>
+                <button type="button" class="btn btn-sm btn-outline-light" data-tonight="chart"><i class="bi bi-file-earmark-pdf me-1"></i>Carta di stasera</button>
+                <button type="button" class="btn btn-sm btn-outline-light" data-tonight="universo"><i class="bi bi-rocket-takeoff me-1"></i>L'universo e le veglie</button>
             </div>
         </div>`;
 }
@@ -1223,6 +1444,8 @@ export function startTonightCard() {
         const a = b.dataset.tonight;
         if (a === "toggle") { tonightOpen = !tonightOpen; renderTonight(); }
         else if (a === "map") openSkyMap();
+        else if (a === "chart") downloadSkyChart({ t: tonightInfo().t21 }).then(() => notify("Carta del cielo di stasera alle 21 scaricata.", "success")).catch(err => notify("Non riesco a fare la carta: " + err.message, "danger"));
+        else if (a === "universo" || a === "fact") { if (window.openUniverse) window.openUniverse(a === "fact" ? { tab: "oggi" } : {}); }
         else if (a === "find") { const i = tonightInfo(); if (i.find) openSkyMap({ t: i.find.t, target: { kind: "costellazione", id: i.find.id } }); }
     });
     renderTonight();
@@ -1232,4 +1455,4 @@ export function startTonightCard() {
 }
 
 // per le prove
-export const _test = { cameraAltAz, constOfVec, tonightInfo, skyEvents, get map() { return map; }, get place() { return place; } };
+export const _test = { cameraAltAz, constOfVec, tonightInfo, skyEvents, distText, get map() { return map; }, get place() { return place; } };
