@@ -9,10 +9,16 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 29;
+export const APP_VERSION = 30;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 30, date: "31 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-music-note-list", title: "Le canzoni che so suonare", text: "Nel menu: scegli gli accordi che sai fare e vedi le canzoni che puoi già suonare, anche col capotasto o cambiando tono, e il prossimo accordo da imparare.", guide: "so-suonare" },
+        { who: "tutti", icon: "bi-moon", title: "Stasera in cielo", text: "Nella pagina iniziale (si apre toccandolo): la Luna, i pianeti che si vedono, il tramonto e una costellazione da cercare.", guide: "cielo" },
+        { who: "tutti", icon: "bi-signpost-2", title: "Trova il Nord con le stelle", text: "Nella mappa del cielo una guida passo passo ti porta alla Stella Polare, dal Grande Carro o da Cassiopea.", guide: "cielo" },
+        { who: "tutti", icon: "bi-moon-stars", title: "Luce rossa per la notte", text: "Nella mappa del cielo il bottone con la luna rende tutto rosso: non abbaglia e non fa perdere la vista al buio.", guide: "cielo" },
+    ] },
     { v: 29, date: "30 dicembre 2026", items: [
         { who: "tutti", icon: "bi-geo-alt", title: "Il cielo di dove sei", text: "Se permetti la posizione al telefono, lo sfondo e la mappa del cielo mostrano il cielo proprio sopra di te, anche fuori Feltre. Si sceglie nella mappa del cielo; la posizione resta sul telefono.", guide: "cielo" },
     ] },

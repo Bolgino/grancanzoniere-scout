@@ -994,7 +994,7 @@ window.loadMoreSongs = () => {
     currentRenderLimit += 30;
     window.renderList(currentRenderList, true);
 };
-window.openEditor = (id) => {
+window.openEditor = (id, opts) => {   // opts (facoltativo): { trans } per aprirla in un altro tono
     if (NAV_DELAY_MS > 0) document.getElementById("loadingOverlay").style.display = "flex";
 
     setTimeout(() => {
@@ -1018,7 +1018,7 @@ window.openEditor = (id) => {
         hasUnsavedChanges = false; 
         editor.oninput = () => { hasUnsavedChanges = true; window.renderPreview(); };
 
-        currentTranspose = s.savedTranspose || 0; 
+        currentTranspose = opts && Number.isFinite(opts.trans) ? opts.trans : (s.savedTranspose || 0); 
         const sign = currentTranspose > 0 ? "+" : "";
         document.getElementById("toneDisplay").innerText = currentTranspose === 0 ? "0" : sign + currentTranspose;
 
@@ -2237,6 +2237,89 @@ window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSi
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
 // Mappa del cielo (cielo.js), dal menu
 window.openSkyMap = () => import("./cielo.js").then(m => m.openSkyMap()).catch(e => notify("Non riesco ad aprire la mappa del cielo: " + e.message, "danger"));
+
+// --- LE CANZONI CHE SO SUONARE (so-suonare.js), dal menu -----------------------------------------------------
+// Scegli gli accordi che sai; si salvano sul telefono ("mieiAccordi"). Toccando una canzone si apre già pronta:
+// col capotasto o nel tono giusto per gli accordi che sai.
+window.openPlayable = async () => {
+    let P;
+    try { P = await import("./so-suonare.js"); } catch (e) { return notify("Non riesco ad aprire questa pagina: " + e.message, "danger"); }
+    const prefs = lsGet("mieiAccordi", null) || { keys: [], similar: true, capo: true, tone: true };
+    const save = () => lsSet("mieiAccordi", prefs);
+    const songs = allSongs.filter(s => s.lyrics && s.lyrics.includes("["));
+    const all = P.chordsInSongbook(songs);
+    let showAll = false;
+    const sheet = openSheet({ title: "Le canzoni che so suonare", wide: true, html: `<div class="play"></div>` });
+    const root = sheet.body.querySelector(".play");
+    const row = (x, how, btn) => `<button type="button" class="play-song" data-id="${x.s.id}" data-how="${how}">
+        <div class="play-song-t"><b>${escapeHtml(x.s.title || "")}</b>${x.s.author ? `<span> · ${escapeHtml(x.s.author)}</span>` : ""}</div>
+        <div class="play-song-c">${btn ? `<span class="play-tag">${btn}</span>` : ""}${x.shapes.map(k => `<span class="play-ch${x.missing === k ? " miss" : ""}">${escapeHtml(P.keyName(k))}</span>`).join("")}</div></button>`;
+    const section = (title, list, how, tag) => {
+        if (!list.length) return "";
+        const max = 60;
+        return `<h6 class="play-h">${title} <span>${list.length}</span></h6>${list.slice(0, max).map(x => row(x, how, tag && tag(x))).join("")}${list.length > max ? `<div class="small text-white-50 px-1">e altre ${list.length - max}...</div>` : ""}`;
+    };
+    const render = () => {
+        const known = new Set(prefs.keys);
+        const top = showAll ? all : all.slice(0, 24);
+        const extra = prefs.keys.filter(k => !top.some(([t]) => t === k));
+        const chips = [...top.map(([k, n]) => [k, n]), ...extra.map(k => [k, 0])].map(([k, n]) =>
+            `<button type="button" class="play-chip${known.has(k) ? " on" : ""}" data-key="${k}" title="${n ? `in ${n} canzoni` : ""}">${escapeHtml(P.keyName(k))}</button>`).join("");
+        const r = P.analyze(songs, prefs.keys, prefs);
+        const total = r.now.length + r.capo.length + r.tone.length;
+        const learn = r.learn.slice(0, 4).map(l => `<button type="button" class="play-learn" data-key="${l.key}"><b>${escapeHtml(P.keyName(l.key))}</b> +${l.n} ${l.n === 1 ? "canzone" : "canzoni"}</button>`).join("");
+        root.innerHTML = `<p class="small text-white-50 mb-2">Tocca gli accordi che sai fare: ti mostro le canzoni che puoi già suonare.</p>
+            <div class="play-chips">${chips}</div>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <button type="button" class="btn btn-sm btn-outline-light" data-act="beginner"><i class="bi bi-mortarboard me-1"></i>I primi accordi</button>
+                ${all.length > 24 ? `<button type="button" class="btn btn-sm btn-outline-light" data-act="all">${showAll ? "Meno accordi" : `Tutti gli accordi (${all.length})`}</button>` : ""}
+                ${prefs.keys.length ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-act="clear">Togli tutti</button>` : ""}
+            </div>
+            <div class="play-opts">
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-opt="similar" ${prefs.similar ? "checked" : ""}><span class="form-check-label">Vanno bene gli accordi simili <span class="text-white-50">(La al posto di La7 o di Lasus4, Do al posto di Do/Si)</span></span></label>
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-opt="capo" ${prefs.capo ? "checked" : ""}><span class="form-check-label">Prova col capotasto <span class="text-white-50">(stessa tonalità per chi canta)</span></span></label>
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-opt="tone" ${prefs.tone ? "checked" : ""}><span class="form-check-label">Prova cambiando tono <span class="text-white-50">(si canta un po' più alto o più basso)</span></span></label>
+            </div>
+            ${!prefs.keys.length ? `<div class="play-empty">Scegli almeno un accordo, oppure tocca «I primi accordi».</div>` : `
+            <div class="play-sum">Con ${prefs.keys.length} ${prefs.keys.length === 1 ? "accordo" : "accordi"} puoi suonare <b>${total}</b> ${total === 1 ? "canzone" : "canzoni"}.</div>
+            ${learn ? `<div class="play-learnbox"><div class="small text-white-50 mb-1">Il prossimo accordo da imparare:</div>${learn}</div>` : ""}
+            ${section("Puoi suonarle subito", r.now, "now")}
+            ${section("Col capotasto", r.capo, "capo", x => `capotasto al ${x.capo}° tasto`)}
+            ${section("Cambiando tono", r.tone, "tone", x => `tono ${x.tone > 0 ? "+" : ""}${x.tone}`)}
+            ${section("Ti manca un accordo", r.almost, "almost", x => `manca ${P.keyName(x.missing)}`)}`}`;
+        root._r = r;
+    };
+    root.addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-key]");
+        if (chip) {
+            const k = chip.dataset.key, i = prefs.keys.indexOf(k);
+            if (i >= 0 && !chip.classList.contains("play-learn")) prefs.keys.splice(i, 1); else if (i < 0) prefs.keys.push(k);
+            save(); render(); return;
+        }
+        const act = e.target.closest("[data-act]");
+        if (act) {
+            if (act.dataset.act === "beginner") prefs.keys = [...new Set([...prefs.keys, ...P.BEGINNER])];
+            else if (act.dataset.act === "clear") prefs.keys = [];
+            else if (act.dataset.act === "all") showAll = !showAll;
+            save(); render(); return;
+        }
+        const song = e.target.closest(".play-song");
+        if (song) {
+            const id = song.dataset.id, how = song.dataset.how, r = root._r, s = allSongs.find(x => x.id === id);
+            if (!s) return;
+            const base = s.savedTranspose || 0;
+            sheet.close();
+            if (how === "capo") { const x = r.capo.find(y => y.s.id === id); setCapo(id, x.capo, base); window.openEditor(id); }
+            else if (how === "tone") { const x = r.tone.find(y => y.s.id === id); setCapo(id, 0, base + x.tone); window.openEditor(id, { trans: base + x.tone }); }
+            else { if (capoFor(id, base)) setCapo(id, 0, base); window.openEditor(id); }
+        }
+    });
+    root.addEventListener("change", (e) => {
+        const o = e.target.closest("[data-opt]"); if (!o) return;
+        prefs[o.dataset.opt] = o.checked; save(); render();
+    });
+    render();
+};
 // --- SOLO ACCORDI SOPRA (capi, editor) -------------------------------------------------------------------
 // Nasconde il testo con le [ ] e lascia l'anteprima larga: si sistemano le canzoni trascinando gli accordi
 // (editor-sync.js). La scelta resta su questo telefono. Doppio tocco sull'anteprima: torna il testo con le [ ].

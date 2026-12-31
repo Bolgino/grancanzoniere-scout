@@ -9,6 +9,9 @@
 // 3. Da dove guardi: di base Feltre; se il telefono dà la posizione (permesso concesso) sfondo e mappa
 //    mostrano il cielo di dove sei. La posizione resta sul telefono (arrotondata a ~1 km), non va da nessuna parte.
 //    Vicino all'orizzonte c'è anche la rifrazione dell'aria (le stelle basse si vedono un po' più in alto).
+// 4. "Stasera in cielo" (pagina iniziale, chiuso finché non lo tocchi): Luna, pianeti, tramonto e una costellazione da cercare.
+// 5. Nella mappa: "Trova il Nord" (guida passo passo alla Stella Polare, dal Grande Carro o da Cassiopea) e
+//    la luce rossa per la notte (non abbaglia e non fa perdere la vista al buio).
 // I conti sono in cielo-astro.js, i dati (stelle, figure, confini, nomi) in cielo-dati.js.
 
 import { STARS, CONST, LINES, BOUNDS, NAMED, DSO, MW, ROMAN } from "./cielo-dati.js";
@@ -132,6 +135,7 @@ function useFeltre() {
 }
 function placeChanged() {
     if (bgState && bgState.draw) bgState.draw(true);
+    if (document.getElementById("tonightSky")?.dataset.ready) renderTonight();
     updatePlaceUi();
     if (map) requestRender();
 }
@@ -206,6 +210,7 @@ export function startSkyBackground() {
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => draw(false), 400); });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { draw(true); refreshPlaceQuietly(); } });
     setTimeout(refreshPlaceQuietly, 1500);   // il cielo di dove sei, se il telefono lo permette già
+    startTonightCard();
 }
 
 function drawBackground(cv, svg, t, w, h, animate) {
@@ -319,16 +324,18 @@ const fmtWhen = (ms) => new Date(ms).toLocaleString("it-IT", { weekday: "short",
 
 let map = null;   // stato della mappa aperta
 
-export function openSkyMap() {
+// opts (facoltativo): { t: ora da mostrare (ms), target: { kind: "costellazione", id } da mettere al centro }
+export function openSkyMap(opts) {
     if (map) return;
     const el = document.createElement("div");
     el.className = "sky-map";
-    el.innerHTML = `<canvas class="sky-canvas"></canvas><div class="sky-aim"></div>
+    el.innerHTML = `<svg class="sky-defs" width="0" height="0" aria-hidden="true"><filter id="skyRedF" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.5 0.45 0.25 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter></svg><canvas class="sky-canvas"></canvas><div class="sky-aim"></div>
         <div class="sky-top">
             <button type="button" class="sky-btn" data-act="close" title="Chiudi"><i class="bi bi-x-lg"></i></button>
             <button type="button" class="sky-title" data-act="place" title="Da dove guardi"><b class="sky-place-title">${esc(placeTitle())}</b><span class="sky-when"></span></button>
             <button type="button" class="sky-btn" data-act="search" title="Cerca"><i class="bi bi-search"></i></button>
             <button type="button" class="sky-btn" data-act="layers" title="Cosa mostrare e ora"><i class="bi bi-sliders"></i></button>
+            <button type="button" class="sky-btn" data-act="red" title="Luce rossa per la notte"><i class="bi bi-moon-stars"></i></button>
         </div>
         <div class="sky-panel sky-search" hidden><input type="search" class="sky-q" placeholder="Cerca una costellazione, una stella, un pianeta…" autocomplete="off"><div class="sky-results"></div></div>
         <div class="sky-panel sky-ask" hidden>
@@ -347,10 +354,12 @@ export function openSkyMap() {
                 <button type="button" class="sky-chip" data-act="tonight">Stasera alle 21</button></div>
         </div>
         <div class="sky-info" hidden></div>
+        <div class="sky-panel sky-guide" hidden></div>
         <div class="sky-bottom">
             <div class="sky-looking"></div>
             <div class="sky-tools">
                 <button type="button" class="sky-chip" data-act="compass" hidden><i class="bi bi-compass"></i> Punta il telefono</button>
+                <button type="button" class="sky-chip" data-act="north"><i class="bi bi-signpost-2"></i> Trova il Nord</button>
                 <div class="sky-time"><button type="button" class="sky-chip" data-act="minus">−1 h</button><button type="button" class="sky-chip" data-act="now">Adesso</button><button type="button" class="sky-chip" data-act="plus">+1 h</button></div>
             </div>
         </div>`;
@@ -358,7 +367,10 @@ export function openSkyMap() {
     document.body.classList.add("sky-open");
     const portrait = window.innerHeight > window.innerWidth;
     map = { el, cv: el.querySelector(".sky-canvas"), az: 180, alt: 35, fov: portrait ? 80 : 100, live: true, t: Date.now(),
-        compass: null, layers: loadLayers(), sel: null, frame: 0, anim: null, pointers: new Map(), timer: 0, last: null };
+        compass: null, layers: loadLayers(), sel: null, frame: 0, anim: null, pointers: new Map(), timer: 0, last: null,
+        red: (() => { try { return localStorage.getItem("skyRed") === "1"; } catch (e) { return false; } })(), guide: null };
+    el.classList.toggle("sky-red", map.red);
+    if (opts && Number.isFinite(opts.t)) { map.live = false; map.t = opts.t; }
     if ("DeviceOrientationEvent" in window && (navigator.maxTouchPoints || 0) > 0) el.querySelector("[data-act=compass]").hidden = false;
     refreshLayerChips();
     updatePlaceUi();
@@ -369,6 +381,7 @@ export function openSkyMap() {
     resizeMap();
     map.timer = setInterval(() => { if (map && map.live) requestRender(); }, 20000);
     requestRender();
+    if (opts && opts.target) { renderMap(); goTo(opts.target); }
 }
 
 export function closeSkyMap(fromBack = false) {
@@ -548,8 +561,10 @@ function renderMap() {
             c.labels.forEach(v => { const p = P(v); if (p && visibleAt(enuOf(v))) label(c.name, p.x, p.y, "italic 13px Georgia, serif", "rgba(130, 180, 255, 0.85)"); });
         });
         const ml = map.fov > 110 ? 1.0 : map.fov > 60 ? 2.0 : 9;
+        // durante "Trova il Nord" i nomi di quelle stelle li scrive la guida
+        const g = map.guide, hideNames = !g ? null : new Set(g.step === 0 ? [] : g.step === 1 ? (g.method === "carro" ? ["Merak", "Dubhe", "Stella Polare"] : ["Navi", "Stella Polare"]) : ["Stella Polare"]);
         NAMEDV.forEach(s => {
-            if (s.mag > ml) return;
+            if (s.mag > ml || (hideNames && hideNames.has(s.name))) return;
             const p = P(s.v); if (!p || !visibleAt(enuOf(s.v))) return;
             label(s.name, p.x + 7, p.y - 5, "12px system-ui, sans-serif", "rgba(255, 255, 255, 0.78)", false);
         });
@@ -564,6 +579,13 @@ function renderMap() {
         ctx.textAlign = "center"; ctx.fillStyle = lbl.length === 1 ? "#ffcf6b" : "rgba(255, 207, 107, 0.7)";
         ctx.fillText(lbl, x, y - 8);
     });
+    if (map.guide) drawGuide(ctx, Hm, C, S, cx, cy, w, h);
+    // luce rossa: tutto in scala di rosso (grigi → rossi), più scuro
+    if (map.red) {
+        ctx.globalCompositeOperation = "saturation"; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = "#d40000"; ctx.fillRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "source-over";
+    }
     // in alto e in basso
     const when = map.el.querySelector(".sky-when");
     const dayTxt = sunAlt > 0 ? " · è giorno: le stelle ci sono ma il Sole non le fa vedere" : sunAlt > -12 ? " · crepuscolo" : "";
@@ -600,6 +622,12 @@ function bindMap() {
         else if (act === "compass") { if (map.compass) stopCompass(true); else startCompass(); }
         else if (act === "info-close") hideInfo();
         else if (act === "center" && map.sel) goTo(map.sel);
+        else if (act === "red") { map.red = !map.red; map.el.classList.toggle("sky-red", map.red); try { localStorage.setItem("skyRed", map.red ? "1" : "0"); } catch (err) { /* niente */ } requestRender(); }
+        else if (act === "north") startNorthGuide();
+        else if (act === "guide-next") { map.guide.step++; showGuideStep(); }
+        else if (act === "guide-prev") { map.guide.step--; showGuideStep(); }
+        else if (act === "guide-switch") { map.guide = { method: map.guide.method === "carro" ? "cassiopea" : "carro", step: 0 }; showGuideStep(); }
+        else if (act === "guide-close") stopGuide();
     });
     el.querySelector(".sky-dt").addEventListener("change", (e) => { const v = Date.parse(e.target.value); if (Number.isFinite(v)) { map.t = v; map.live = false; requestRender(); } });
     el.querySelector(".sky-q").addEventListener("input", renderResults);
@@ -667,7 +695,7 @@ function syncDt() {
     const dt = map.el.querySelector(".sky-dt");
     if (dt) dt.value = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
 }
-function hidePanels() { map.el.querySelectorAll(".sky-panel, .sky-info").forEach(p => { p.hidden = true; }); map.sel = null; }
+function hidePanels() { map.el.querySelectorAll(".sky-panel, .sky-info").forEach(p => { p.hidden = true; }); map.sel = null; if (map.guide) { map.guide = null; requestRender(); } }
 function togglePanel(sel) {
     const p = map.el.querySelector(sel), open = p.hidden;
     hidePanels();
@@ -749,9 +777,10 @@ function goTo(it) {
     const enu = enuOfItem(it); if (!enu) return;
     const [alt, az] = A.altAz(enu);
     const a0 = map.alt, z0 = map.az, dz = ((az - z0 + 540) % 360) - 180, a1 = clamp(alt, -60, 90), t0 = performance.now();
-    map.anim = true;
+    const token = {};   // un nuovo giro ferma quello di prima
+    map.anim = token;
     const step = (now) => {
-        if (!map || !map.anim) return;
+        if (!map || map.anim !== token) return;
         const k = Math.min(1, (now - t0) / 700), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         map.alt = a0 + (a1 - a0) * e; map.az = (z0 + dz * e + 360) % 360;
         renderMap();
@@ -839,5 +868,275 @@ function onOrient(e, c) {
     requestRender();
 }
 
+// --- TROVA IL NORD CON LE STELLE ------------------------------------------------------------------------
+const starV = (name) => { const s = NAMEDV.find(x => x.name === name); return s ? s.v : null; };
+const vsum = (...vs) => norm(vs.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]));
+function startNorthGuide(method) {
+    if (!map) return;
+    if (map.compass) stopCompass(true);
+    hidePanels();
+    const Hm = A.j2000ToHorizon(mapTime(), place), altOf = (v) => A.altAz(apparent(A.mul(Hm, v)))[0];
+    if (!method) method = altOf(starV("Dubhe")) >= 12 || altOf(starV("Dubhe")) >= altOf(starV("Navi")) ? "carro" : "cassiopea";
+    map.guide = { method, step: 0 };
+    showGuideStep();
+}
+function stopGuide() { if (!map) return; map.guide = null; map.el.querySelector(".sky-guide").hidden = true; requestRender(); }
+// gira la vista (anche lo zoom) verso una direzione Est/Nord/Su
+function flyTo(enu, fov) {
+    const [alt, az] = A.altAz(enu);
+    const a0 = map.alt, z0 = map.az, f0 = map.fov, dz = ((az - z0 + 540) % 360) - 180, a1 = clamp(alt, -60, 90), f1 = fov || f0, t0 = performance.now();
+    const token = {};   // un nuovo giro ferma quello di prima
+    map.anim = token;
+    const step = (now) => {
+        if (!map || map.anim !== token) return;
+        const k = Math.min(1, (now - t0) / 800), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        map.alt = a0 + (a1 - a0) * e; map.az = (z0 + dz * e + 360) % 360; map.fov = f0 + (f1 - f0) * e;
+        renderMap();
+        if (k < 1) requestAnimationFrame(step); else map.anim = null;
+    };
+    requestAnimationFrame(step);
+}
+function showGuideStep() {
+    const g = map.guide; if (!g) return;
+    const Hm = A.j2000ToHorizon(mapTime(), place), enu = (v) => apparent(A.mul(Hm, v));
+    const P = starV("Stella Polare"), D = starV("Dubhe"), M = starV("Merak"), N = starV("Navi");
+    const polAlt = A.altAz(enu(P))[0], lat = Math.round(place.lat);
+    const low = (v) => A.altAz(enu(v))[0] < 3;
+    let text = "", look = null, fov = 60;
+    if (g.step === 0) {
+        if (g.method === "carro") {
+            look = enu(vsum(D, M, starV("Mizar") || D)); fov = 55;
+            text = `Cerca il <b>Grande Carro</b>: sette stelle luminose a forma di pentolino col manico. È una parte dell'Orsa Maggiore${place.lat >= 41 ? " e da qui non tramonta mai: c'è tutte le notti dell'anno" : ""}.`;
+        } else {
+            look = enu(CINFO.Cas.labels[0]); fov = 55;
+            text = `Cerca <b>Cassiopea</b>: cinque stelle a forma di W (o di M, dipende dall'ora). Sta dall'altra parte della Polare rispetto al Grande Carro: quando il Carro è basso, Cassiopea è alta.`;
+        }
+        if (low(g.method === "carro" ? D : N)) text += ` <i>Adesso è bassa o sotto l'orizzonte: prova con ${g.method === "carro" ? "Cassiopea" : "il Grande Carro"}.</i>`;
+    } else if (g.step === 1) {
+        if (g.method === "carro") {
+            look = enu(vsum(D, P)); fov = 75;
+            text = `Le due stelle in fondo al pentolino, <b>Merak</b> e <b>Dubhe</b>, sono i «puntatori». Prolunga la loro distanza circa <b>5 volte</b>, dalla parte dell'apertura del pentolino.`;
+        } else {
+            look = enu(vsum(N, P)); fov = 75;
+            text = `La Polare è circa <b>a metà strada</b> fra Cassiopea e il Grande Carro. Dalla stella al centro della W (<b>Navi</b>) vai verso il Carro: a metà strada c'è una stella da sola, non tanto luminosa.`;
+        }
+    } else {
+        g.step = 2;
+        if (polAlt < 0) {
+            look = enu(P); fov = 90;
+            text = `Da qui la Stella Polare <b>non si vede</b>: è sotto l'orizzonte, perché sei nell'emisfero sud.`;
+        } else {
+            look = A.enuFromAltAz(Math.max(polAlt / 2, 8), 0); fov = clamp(polAlt * 1.7 + 20, 55, 130);
+            text = `Ecco la <b>Stella Polare</b>, la punta della coda dell'Orsa Minore (il Piccolo Carro). Non è la più luminosa, ma è quella che non si sposta mai: tutto il cielo le gira intorno. <b>Proprio sotto di lei, sull'orizzonte, c'è il Nord.</b> E la sua altezza sull'orizzonte è uguale alla latitudine di dove sei: qui circa ${lat}°.`;
+        }
+    }
+    const box = map.el.querySelector(".sky-guide");
+    box.innerHTML = `<button type="button" class="sky-btn sky-info-x" data-act="guide-close" title="Chiudi"><i class="bi bi-x"></i></button>
+        <div class="sky-panel-title"><i class="bi bi-signpost-2"></i> Trova il Nord · ${g.step + 1} di 3</div>
+        <div class="sky-guide-text">${text}</div>
+        <div class="sky-chips mt-2">
+            ${g.step > 0 ? `<button type="button" class="sky-chip" data-act="guide-prev"><i class="bi bi-chevron-left"></i> Indietro</button>` : ""}
+            ${g.step < 2 ? `<button type="button" class="sky-chip on" data-act="guide-next">Avanti <i class="bi bi-chevron-right"></i></button>` : `<button type="button" class="sky-chip on" data-act="guide-close">Fatto</button>`}
+            ${g.step < 2 ? `<button type="button" class="sky-chip" data-act="guide-switch">${g.method === "carro" ? "Prova con Cassiopea" : "Prova col Grande Carro"}</button>` : ""}
+        </div>`;
+    map.el.querySelectorAll(".sky-panel, .sky-info").forEach(p => { if (p !== box) p.hidden = true; });
+    box.hidden = false;
+    if (look) flyTo(look, fov); else requestRender();
+}
+function drawGuide(ctx, Hm, C, S, cx, cy, w, h) {
+    const g = map.guide;
+    const toS = (enu) => { const v = A.mul(C, enu); if (v[2] < -0.6) return null; const k = 2 / (1 + v[2]); return { x: cx + k * v[0] * S, y: cy - k * v[1] * S }; };
+    const enu = (v) => apparent(A.mul(Hm, v));
+    const P = starV("Stella Polare"), D = starV("Dubhe"), M = starV("Merak"), N = starV("Navi");
+    const ring = (v, txt, color, r = 11) => {
+        const p = toS(enu(v)); if (!p) return;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 2 * Math.PI); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([]); ctx.stroke();
+        if (txt) { ctx.font = "700 13px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.fillStyle = color; ctx.fillText(txt, p.x + r + 5, p.y + 4); }
+    };
+    const arc = (a, b, color, dash, ext = 1) => {   // lungo il cerchio massimo da a verso b (ext = quante volte la distanza)
+        const ang = Math.acos(clamp(dot(a, b), -1, 1)), ax = norm(cross(a, b));
+        const rot = (v, t) => { const c = Math.cos(t), s = Math.sin(t), k = cross(ax, v), d = dot(ax, v); return [v[0] * c + k[0] * s + ax[0] * d * (1 - c), v[1] * c + k[1] * s + ax[1] * d * (1 - c), v[2] * c + k[2] * s + ax[2] * d * (1 - c)]; };
+        ctx.beginPath(); let first = true, last = null, prev = null;
+        for (let i = 0; i <= 40; i++) {
+            const p = toS(rot(a, ang * ext * i / 40));
+            if (!p) { first = true; continue; }
+            if (first) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+            first = false; prev = last; last = p;
+        }
+        ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]);
+        if (prev && last) {   // punta della freccia
+            const an = Math.atan2(last.y - prev.y, last.x - prev.x);
+            ctx.beginPath(); ctx.moveTo(last.x, last.y);
+            ctx.lineTo(last.x - 12 * Math.cos(an - 0.45), last.y - 12 * Math.sin(an - 0.45));
+            ctx.lineTo(last.x - 12 * Math.cos(an + 0.45), last.y - 12 * Math.sin(an + 0.45)); ctx.closePath();
+            ctx.fillStyle = color; ctx.fill();
+        }
+    };
+    const Y = "#ffcf6b";
+    if (g.step === 0) {
+        if (g.method === "carro") ["Dubhe", "Merak", "Mizar"].forEach(n => ring(starV(n), "", "rgba(255, 207, 107, 0.7)", 9));
+        else ring(N, "", "rgba(255, 207, 107, 0.7)", 9);
+    } else if (g.step === 1) {
+        if (g.method === "carro") {
+            ring(M, "Merak", Y); ring(D, "Dubhe", Y);
+            const eM = enu(M), eD = enu(D), eP = enu(P);
+            arc(eD, eP, Y, [7, 6]);
+            const pm = toS(eM), pd = toS(eD);
+            if (pm && pd) { ctx.beginPath(); ctx.moveTo(pm.x, pm.y); ctx.lineTo(pd.x, pd.y); ctx.strokeStyle = Y; ctx.lineWidth = 3; ctx.stroke(); }
+            ring(P, "?", "rgba(255, 207, 107, 0.8)", 14);
+        } else {
+            ring(N, "Navi", Y);
+            arc(enu(N), enu(P), Y, [7, 6]);
+            arc(enu(P), enu(D), "rgba(255, 207, 107, 0.35)", [3, 6]);
+            ring(P, "?", "rgba(255, 207, 107, 0.8)", 14);
+        }
+    } else {
+        const eP = enu(P);
+        if (A.altAz(eP)[0] < 0) return;
+        ring(P, "Stella Polare", "#9ff2c0", 14);
+        const hz = norm([eP[0], eP[1], 0]);
+        arc(eP, hz, "#9ff2c0", [7, 6]);
+        const ph = toS(A.enuFromAltAz(0, A.altAz(eP)[1]));
+        if (ph) { ctx.font = "800 26px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#9ff2c0"; ctx.fillText("Nord", ph.x, ph.y - 16); }
+    }
+}
+
+// --- STASERA IN CIELO (pagina iniziale) ---------------------------------------------------------------
+// Costellazioni facili da trovare a occhio nudo, con come riconoscerle
+const EASY = {
+    Ori: "Tre stelle in fila (la Cintura) in mezzo a un grande rettangolo: in alto a sinistra la rossa Betelgeuse, in basso a destra la bianca Rigel.",
+    Tau: "Una V di stelle con la rossa Aldebaran, e poco più in alto il mucchietto delle Pleiadi. Si trova seguendo la Cintura di Orione verso destra in alto.",
+    Gem: "Due stelle luminose e vicine, Castore e Polluce, come due teste: da lì scendono due file di stelle, i corpi dei gemelli.",
+    Aur: "Un pentagono di stelle con Capella, gialla e luminosissima: d'inverno è quasi sopra la testa.",
+    CMa: "Sirio, la stella più luminosa di tutto il cielo: la trovi seguendo la Cintura di Orione verso sinistra in basso.",
+    Leo: "Un punto interrogativo rovesciato (la falce, la testa del leone) che finisce in Regolo, e dietro un triangolo di stelle (la coda).",
+    Boo: "Un aquilone che parte da Arturo, la stella arancione più luminosa del cielo di primavera: ci arrivi seguendo la curva del manico del Grande Carro.",
+    Vir: "Spica, bianco-azzurra: continua la curva del manico del Grande Carro, passa da Arturo e prosegui fino a lei.",
+    CrB: "Un semicerchio di sette stelline, come una piccola corona, accanto a Boote.",
+    Lyr: "Vega, bianco-azzurra e luminosissima, con accanto un piccolo parallelogramma di stelle. È un vertice del Triangolo estivo.",
+    Cyg: "Una grande croce lungo la Via Lattea, con Deneb in cima: per questo la chiamano anche Croce del Nord.",
+    Aql: "Altair, luminosa, con due stelline ai lati quasi in fila. È il vertice basso del Triangolo estivo (con Vega e Deneb).",
+    Sco: "Bassa a Sud d'estate: una lunga S di stelle con la rossa Antares nel cuore e la coda a uncino.",
+    Sgr: "La Teiera: otto stelle a forma di teiera, basse a Sud d'estate, dove la Via Lattea è più luminosa.",
+    Peg: "Il Grande Quadrato: quattro stelle che fanno un quadrato enorme, alto in cielo d'autunno.",
+    And: "Una fila di stelle che parte da un angolo del Quadrato di Pegaso; accanto, col cielo buio, la macchiolina della Galassia di Andromeda.",
+    Per: "Un arco di stelle tra Cassiopea e le Pleiadi; d'agosto da qui sembrano arrivare le stelle cadenti (le Perseidi).",
+    Cas: "Cinque stelle a forma di W (o di M), dall'altra parte della Stella Polare rispetto al Grande Carro.",
+    UMa: "Il Grande Carro: sette stelle a forma di pentolino col manico. Le due in fondo al pentolino puntano verso la Stella Polare.",
+};
+const CIRCUMPOLAR = new Set(["UMa", "Cas"]);
+const hhmm = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+// primo istante in [t0, t1] in cui f passa per il valore v (dir: -1 in discesa, +1 in salita, 0 qualsiasi)
+function crossing(f, t0, t1, v, dir = 0, step = 10 * 60000) {
+    let ta = t0, fa = f(t0) - v;
+    for (let tb = t0 + step; tb <= t1 + 1; tb += step) {
+        const fb = f(tb) - v;
+        if ((fa < 0) !== (fb < 0) && (!dir || (dir > 0 ? fb > fa : fb < fa))) {
+            let lo = ta, hi = tb, flo = fa;
+            for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2, fm = f(m) - v; if ((fm < 0) === (flo < 0)) { lo = m; flo = fm; } else hi = m; }
+            return (lo + hi) / 2;
+        }
+        ta = tb; fa = fb;
+    }
+    return null;
+}
+export function tonightInfo(now = Date.now()) {
+    const d = new Date(now);
+    if (d.getHours() < 5) d.setDate(d.getDate() - 1);   // fino alle 5 di mattina è ancora "stanotte"
+    const at = (dd, h, m = 0) => { const x = new Date(d); x.setDate(x.getDate() + dd); x.setHours(h, m, 0, 0); return x.getTime(); };
+    const noon = at(0, 12), end = at(1, 1), morning = at(1, 10);
+    const sunAlt = (t) => A.sunAltitude(t, place);
+    const sunset = crossing(sunAlt, noon, noon + 12 * 3600000, -0.833, -1);
+    const dark = crossing(sunAlt, noon, noon + 14 * 3600000, -12, -1);
+    const sunrise = crossing(sunAlt, noon + 12 * 3600000, morning, -0.833, 1);
+    const bodyAlt = (name) => (t) => { const b = A.solarSystem(t, place).find(x => x.name === name); return A.altAz(apparent(b.enu))[0]; };
+    // Luna
+    const moonAlt = bodyAlt("Luna"), m0 = sunset || at(0, 18), m1 = sunrise || at(1, 7);
+    const upAt0 = moonAlt(m0) > 0, upAt1 = moonAlt(m1) > 0;
+    const rise = crossing(moonAlt, m0, m1, 0, 1), set = crossing(moonAlt, m0, m1, 0, -1);
+    const ph = A.moonPhase(at(0, 21));
+    let moonWhen;
+    if (upAt0 && upAt1 && !set) moonWhen = "in cielo tutta la notte";
+    else if (upAt0 && set) moonWhen = `in cielo già al tramonto, tramonta alle ${hhmm(set)}`;
+    else if (rise && set && set > rise) moonWhen = `sorge alle ${hhmm(rise)}, tramonta alle ${hhmm(set)}`;
+    else if (rise) moonWhen = `sorge alle ${hhmm(rise)}`;
+    else moonWhen = "stanotte non si vede";
+    const moonName = ph.illum > 0.97 ? "Luna piena" : ph.illum < 0.03 ? "Luna nuova" : ph.waxing ? "Luna crescente" : "Luna calante";
+    // pianeti
+    const planets = [];
+    for (const name of A.PLANETS) {
+        const f = bodyAlt(name), w0 = name === "Venere" || name === "Mercurio" ? (sunset || at(0, 17)) + 20 * 60000 : (dark || at(0, 19)), w1 = end;
+        let first = null, last = null;
+        for (let t = w0; t <= w1; t += 10 * 60000) if (f(t) > 8) { if (first === null) first = t; last = t; }
+        if (first === null) continue;
+        const mag = A.planetMag(name, first);
+        if (name === "Mercurio" && mag > 1) continue;
+        const b = A.solarSystem(first, place).find(x => x.name === name);
+        const dir = A.directionName(A.altAz(b.enu)[1]);
+        const when = first <= w0 + 10 * 60000 && last >= w1 - 10 * 60000 ? "tutta la sera" : first <= w0 + 10 * 60000 ? `fino alle ${hhmm(last)}` : last >= w1 - 10 * 60000 ? `dalle ${hhmm(first)}` : `dalle ${hhmm(first)} alle ${hhmm(last)}`;
+        planets.push({ name, mag, when, dir });
+    }
+    planets.sort((a, b) => a.mag - b.mag);
+    // costellazione da cercare (alle 21)
+    const t21 = at(0, 21), Hm = A.j2000ToHorizon(t21, place);
+    const cands = Object.keys(EASY).filter(id => CINFO[id]).map(id => ({ id, alt: A.altAz(A.mul(Hm, CINFO[id].labels[0]))[0] })).filter(c => c.alt > 25);
+    const seasonal = cands.filter(c => !CIRCUMPOLAR.has(c.id)).sort((a, b) => b.alt - a.alt);
+    const pool = (seasonal.length ? seasonal : cands.sort((a, b) => b.alt - a.alt)).slice(0, 3);
+    const dayN = Math.floor(at(0, 12) / 86400000);
+    const pick = pool.length ? pool[dayN % pool.length] : null;
+    return { sunset, dark, sunrise, moon: { name: moonName, illum: ph.illum, waxing: ph.waxing, when: moonWhen }, planets,
+        find: pick ? { id: pick.id, name: CINFO[pick.id].name, hint: EASY[pick.id], t: t21 } : null, t21 };
+}
+// piccola Luna con la fase (lato illuminato a destra quando cresce)
+function moonIcon(illum, waxing, r = 9) {
+    const rx = (r * Math.abs(1 - 2 * illum)).toFixed(1);
+    return `<svg class="tonight-moon" width="${2 * r + 2}" height="${2 * r + 2}" viewBox="${-r - 1} ${-r - 1} ${2 * r + 2} ${2 * r + 2}" aria-hidden="true"><g transform="rotate(${waxing ? 0 : 180})">`
+        + `<circle r="${r}" fill="#3a4157"/><path fill="#f4f1e6" d="M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${rx} ${r} 0 0 ${illum < 0.5 ? 0 : 1} 0 ${-r}Z"/></g></svg>`;
+}
+let tonightOpen = false, tonightTimer = 0;
+export function renderTonight() {
+    const box = document.getElementById("tonightSky");
+    if (!box) return;
+    let info;
+    try { info = tonightInfo(); } catch (e) { console.warn("Stasera in cielo non calcolato:", e); box.hidden = true; return; }
+    box.hidden = false;
+    const pl = info.planets.slice(0, 3).map(p => p.name).join(", ");
+    const toggle = `<button type="button" class="recent-toggle tonight-toggle${tonightOpen ? " open" : ""}" data-tonight="toggle" aria-expanded="${tonightOpen}">
+        ${moonIcon(info.moon.illum, info.moon.waxing, 8)}<span>Stasera in cielo</span>
+        <span class="recent-count">${Math.round(info.moon.illum * 100)}%${pl ? " · " + esc(pl) : ""}</span>
+        <i class="bi bi-chevron-down recent-chev"></i></button>`;
+    if (!tonightOpen) { box.innerHTML = toggle; return; }
+    const sun = [info.sunset && `tramonto ${hhmm(info.sunset)}`, info.dark && `buio dalle ${hhmm(info.dark)}`, info.sunrise && `alba ${hhmm(info.sunrise)}`].filter(Boolean).join(" · ");
+    box.innerHTML = `${toggle}
+        <div class="tonight-body">
+            <div class="tonight-where">${esc(place.name ? `Cielo di ${place.name}` : "Cielo di dove sei")}${sun ? ` · ${sun}` : ""}</div>
+            <div class="tonight-row">${moonIcon(info.moon.illum, info.moon.waxing, 12)}<div><b>${info.moon.name}</b>, illuminata al ${Math.round(info.moon.illum * 100)}%<div class="small">${info.moon.when}</div></div></div>
+            <div class="tonight-row"><i class="bi bi-globe2"></i><div><b>Pianeti</b>${info.planets.length
+                ? info.planets.map(p => `<div class="small"><b>${p.name}</b> · ${p.when}, a ${p.dir}</div>`).join("")
+                : `<div class="small">stasera nessun pianeta luminoso</div>`}</div></div>
+            ${info.find ? `<div class="tonight-row"><i class="bi bi-stars"></i><div><b>Da cercare: ${esc(info.find.name)}</b><div class="small">${esc(info.find.hint)}</div></div></div>` : ""}
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                ${info.find ? `<button type="button" class="btn btn-sm btn-outline-light" data-tonight="find"><i class="bi bi-crosshair me-1"></i>Mostrala nella mappa</button>` : ""}
+                <button type="button" class="btn btn-sm btn-outline-light" data-tonight="map"><i class="bi bi-stars me-1"></i>Mappa del cielo</button>
+            </div>
+        </div>`;
+}
+export function startTonightCard() {
+    const box = document.getElementById("tonightSky");
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = "1";
+    box.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-tonight]"); if (!b) return;
+        const a = b.dataset.tonight;
+        if (a === "toggle") { tonightOpen = !tonightOpen; renderTonight(); }
+        else if (a === "map") openSkyMap();
+        else if (a === "find") { const i = tonightInfo(); if (i.find) openSkyMap({ t: i.find.t, target: { kind: "costellazione", id: i.find.id } }); }
+    });
+    renderTonight();
+    clearInterval(tonightTimer);
+    tonightTimer = setInterval(renderTonight, 10 * 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) renderTonight(); });
+}
+
 // per le prove
-export const _test = { cameraAltAz, constOfVec, get map() { return map; }, get place() { return place; } };
+export const _test = { cameraAltAz, constOfVec, tonightInfo, get map() { return map; }, get place() { return place; } };
