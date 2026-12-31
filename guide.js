@@ -104,8 +104,20 @@ const TOPICS = [
             <li>${k("bi-signpost-2", "Trova il Nord")} (nella mappa o nel menu): una guida in 3 passi ti porta alla Stella Polare partendo dal Grande Carro (o da Cassiopea, se il Carro è basso). A ogni passo la mappa si sposta da sola e ti dice dove guardare nel cielo vero: direzione e altezza in «pugni» (un pugno col braccio teso è circa 10°). Sotto la Polare, sull'orizzonte, c'è il Nord.</li>
             <li>${k("bi-moon-stars")} <b>luce rossa</b>: la mappa diventa tutta rossa e scura, così di notte non ti abbaglia e non perdi la vista al buio.</li>
             <li>Nella pagina iniziale, ${k("", "Stasera in cielo")} (si apre toccandolo): fase della Luna e quando c'è, i pianeti che si vedono, tramonto e buio, una costellazione facile da cercare con come riconoscerla, e ${k("bi-crosshair", "Mostrala nella mappa")}.</li>
+            <li>Tocca una stella famosa, un pianeta o una galassia: vedi anche <b>quanto è lontana</b> e quando è partita la luce che vedi.</li>
             <li>Sotto, gli <b>eventi del cielo</b>: stelle cadenti (quando c'è uno sciame lo dice già sul tasto chiuso), la prossima Luna piena e nuova, i pianeti nel periodo migliore e la Luna vicina a un pianeta.</li>
             <li>Funziona anche senza internet.</li>
+        </ul>`,
+    },
+    {
+        id: "universo", icon: "bi-rocket-takeoff", title: "L'universo, veglie e carta del cielo", views: [],
+        body: `<ul>
+            <li>Menu ${k("bi-list")} → <b>Il cielo</b> → <b>L'universo: oggi scopri e veglie</b> (oppure ${k("bi-lightbulb", "Oggi scopri")} in "Stasera in cielo").</li>
+            <li>${k("bi-lightbulb", "Oggi scopri")}: ogni giorno una curiosità sull'universo, uguale per tutti, con la fonte (NASA, ESA, ESO...). Nel giorno dell'anniversario di una scoperta esce quella. ${k("bi-chevron-right", "Un'altra")} le sfoglia; ${k("bi-crosshair", "Trovala nel cielo")} apre la mappa su quello di cui parla.</li>
+            <li>${k("bi-fire", "Veglie alle stelle")}: cinque tracce pronte, ognuna con durata, per chi, materiale, i momenti con i minuti, i giochi, le domande per riflettere e le fonti. Dai bottoni "Cosa cercare nel cielo" si apre la mappa su quella stella o costellazione (di sera, alle 21, se è ancora giorno). ${k("bi-music-note-list", "Cerca nel canzoniere")} trova le canzoni a tema; ${k("bi-file-earmark-pdf", "Scarica la traccia")} fa il PDF da stampare.</li>
+            <li>${k("bi-map", "Carta del cielo")}: scegli giorno e ora e scarica il cielo in PDF (A4, da stampare in bianco e nero) o come immagine. Si tiene sopra la testa con la N verso nord: il centro è il punto sopra di te, il bordo l'orizzonte. Si scarica anche dalla mappa del cielo (${k("bi-sliders")}) per l'ora che stai guardando.</li>
+            <li>Se usi la posizione del telefono, sulla carta il posto è scritto solo in modo approssimato.</li>
+            <li>Menu → Aiuto e app → <b>Crediti e fonti</b>: tutte le fonti e le licenze di quello che usa l'app.</li>
         </ul>`,
     },
     {

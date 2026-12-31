@@ -9,10 +9,17 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 31;
+export const APP_VERSION = 32;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 32, date: "31 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-lightbulb", title: "Oggi scopri sull'universo", text: "Ogni giorno una curiosità sull'universo (materia oscura, galassie, buchi neri, da dove vengono gli atomi...) con la sua fonte: NASA, ESA e gli altri. Negli anniversari delle scoperte esce quella. È in \"Stasera in cielo\" e nel menu, Il cielo.", guide: "universo" },
+        { who: "tutti", icon: "bi-fire", title: "Veglie alle stelle", text: "Cinque tracce pronte per una veglia: la luce che arriva dal passato, la materia oscura, siamo polvere di stelle, orientarsi con le stelle, il buio che manca. Con tempi, giochi, domande, cosa guardare nel cielo, canzoni del canzoniere e PDF da stampare.", guide: "universo" },
+        { who: "tutti", icon: "bi-map", title: "Carta del cielo da scaricare", text: "Il cielo di una sera (giorno e ora a scelta) in PDF da stampare o come immagine. Anche dalla mappa del cielo e da \"Stasera in cielo\".", guide: "universo" },
+        { who: "tutti", icon: "bi-rulers", title: "Quanto è lontana", text: "Nella mappa del cielo, toccando una stella famosa, un pianeta o una galassia vedi quanto è lontana e quando è partita la luce che vedi.", guide: "cielo" },
+        { who: "tutti", icon: "bi-award", title: "Crediti e fonti", text: "Nel menu, Aiuto e app: da dove vengono i dati del cielo, i calcoli, le fonti delle curiosità e le librerie usate, con le licenze.", guide: "universo" },
+    ] },
     { v: 31, date: "31 dicembre 2026", items: [
         { who: "tutti", icon: "bi-list", title: "Menu in ordine", text: "Il menu laterale ora è diviso per argomenti: Canzoni, Per suonare, Il cielo, Aiuto e app (e per i capi: Da sistemare, Canzoniere, Stampa e file).", guide: "cercare" },
         { who: "tutti", icon: "bi-stars", title: "Stelle cadenti ed eventi del cielo", text: "In \"Stasera in cielo\": gli sciami di stelle cadenti (con l'avviso sul tasto), la prossima Luna piena e nuova, i pianeti nel periodo migliore.", guide: "cielo" },

@@ -190,6 +190,12 @@
                 <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openSkyMap({ guide: true }), 250)">
                     <i class="bi bi-signpost-2 text-info"></i><span>Trova il Nord con le stelle</span>
                 </button>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openUniverse(), 250)">
+                    <i class="bi bi-rocket-takeoff text-info"></i><span>L'universo: oggi scopri e veglie</span>
+                </button>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openUniverse({ tab: 'carta' }), 250)">
+                    <i class="bi bi-map text-info"></i><span>Carta del cielo da stampare</span>
+                </button>
             </div>
 
             <div class="menu-group">
@@ -202,6 +208,9 @@
                 </button>
                 <button type="button" class="menu-item" onclick="window.openOfflineSheet(); document.querySelector('.btn-close').click()">
                     <i class="bi bi-cloud-arrow-down text-success"></i><span>Uso offline</span><span class="badge rounded-pill bg-success ms-auto" id="offlineReadyBadge" hidden>pronto</span>
+                </button>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openCredits(), 250)">
+                    <i class="bi bi-award text-secondary"></i><span>Crediti e fonti</span>
                 </button>
             </div>
 
@@ -1099,7 +1108,7 @@
         <button onclick="window.toggleAutoScroll()" aria-label="Ferma lo scorrimento" title="Ferma"><i class="bi bi-x-lg"></i></button>
     </div>
 
-    <script type="module" src="script.js?v=31"></script>
+    <script type="module" src="script.js?v=32"></script>
     <script>
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./service-worker.js')
