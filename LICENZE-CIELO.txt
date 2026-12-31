@@ -22,3 +22,7 @@ Tabella per trovare la costellazione di un punto: N. G. Roman, "Identification o
 from a Position", PASP 99, 695 (1987), CDS VI/42.
 Elementi orbitali dei pianeti: E. M. Standish, "Keplerian Elements for Approximate Positions of the
 Major Planets" (JPL). Luna: formula breve dell'Astronomical Almanac.
+
+Nomi dei paesi e delle città (paesi-dati.js): GeoNames (https://www.geonames.org), licenza Creative Commons
+Attribuzione 4.0 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), presi dai pacchetti npm cities.json
+e all-the-cities; tolti i quartieri dentro le città e messi i nomi italiani delle città più note.

@@ -9,10 +9,13 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 31;
+export const APP_VERSION = 32;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 32, date: "31 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-geo-alt-fill", title: "Il nome del paese dove sei", text: "Con la posizione del telefono la mappa del cielo e \"Stasera in cielo\" dicono il paese dove sei (\"Cielo sopra Pedavena\") invece di \"sopra di te\". Lo trova l'app, senza internet.", guide: "cielo" },
+    ] },
     { v: 31, date: "31 dicembre 2026", items: [
         { who: "tutti", icon: "bi-list", title: "Menu in ordine", text: "Il menu laterale ora è diviso per argomenti: Canzoni, Per suonare, Il cielo, Aiuto e app (e per i capi: Da sistemare, Canzoniere, Stampa e file).", guide: "cercare" },
         { who: "tutti", icon: "bi-stars", title: "Stelle cadenti ed eventi del cielo", text: "In \"Stasera in cielo\": gli sciami di stelle cadenti (con l'avviso sul tasto), la prossima Luna piena e nuova, i pianeti nel periodo migliore.", guide: "cielo" },

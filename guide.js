@@ -95,7 +95,7 @@ const TOPICS = [
         id: "cielo", icon: "bi-stars", title: "Il cielo sopra di te", views: [],
         body: `<ul>
             <li>Lo <b>sfondo</b> dell'app è il cielo vero in questo momento: al centro c'è il punto sopra la tua testa, in alto il Nord, a sinistra l'Est (come una carta del cielo tenuta sopra la testa). Si aggiorna da solo.</li>
-            <li><b>Da dove guardi</b>: di base è il cielo di Feltre. Se permetti la posizione al telefono, sfondo e mappa mostrano il cielo di dove sei (al campo, in gita, all'estero). Si sceglie nella mappa toccando il titolo o ${k("bi-sliders")}: ${k("bi-geo-alt", "Dove sono io")} o ${k("", "Feltre")}. La posizione resta sul telefono, non va da nessuna parte.</li>
+            <li><b>Da dove guardi</b>: di base è il cielo di Feltre. Se permetti la posizione al telefono, sfondo e mappa mostrano il cielo di dove sei (al campo, in gita, all'estero). Si sceglie nella mappa toccando il titolo o ${k("bi-sliders")}: ${k("bi-geo-alt", "Dove sono io")} o ${k("", "Feltre")}. Il titolo dice il paese dove sei («Cielo sopra Pedavena»; «vicino a» se il paese più vicino è a qualche km). La posizione resta sul telefono, non va da nessuna parte: anche il nome del paese l'app lo trova da sola, senza internet.</li>
             <li>Menu ${k("bi-list")} → <b>Mappa del cielo</b>: trascina col dito per guardarti intorno, allarga o stringi con due dita (o con la rotellina).</li>
             <li>Il mirino al centro dice <b>che costellazione stai guardando</b> e dove (direzione e altezza sull'orizzonte). La sua figura si illumina e i confini sono tratteggiati.</li>
             <li>Tocca una stella, un pianeta, la Luna o un punto del cielo: ti dice cos'è e dov'è adesso. ${k("bi-crosshair", "Centra")} ce la porta in mezzo.</li>

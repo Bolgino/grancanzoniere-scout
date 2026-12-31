@@ -8,6 +8,7 @@
 //    alzi il telefono verso il cielo e la mappa segue. Si può cambiare l'ora (stasera, domani all'alba...).
 // 3. Da dove guardi: di base Feltre; se il telefono dà la posizione (permesso concesso) sfondo e mappa
 //    mostrano il cielo di dove sei. La posizione resta sul telefono (arrotondata a ~1 km), non va da nessuna parte.
+//    Il nome del paese lo trova l'app da sola (elenco dei paesi in paesi-dati.js, senza internet).
 //    Vicino all'orizzonte c'è anche la rifrazione dell'aria (le stelle basse si vedono un po' più in alto).
 // 4. "Stasera in cielo" (pagina iniziale, chiuso finché non lo tocchi): Luna, pianeti, tramonto e una costellazione da cercare.
 //    In più gli eventi: stelle cadenti (sciami), prossima Luna piena e nuova, pianeti nel periodo migliore,
@@ -98,10 +99,34 @@ const kmBetween = (a, b) => {
 };
 const readPlacePref = () => { try { return JSON.parse(localStorage.getItem("skyPlace") || "null"); } catch (e) { return null; } };
 const savePlacePref = (p) => { try { localStorage.setItem("skyPlace", JSON.stringify(p)); } catch (e) { /* niente */ } };
-const makePlace = (p) => ({ name: kmBetween(p, A.FELTRE) < 12 ? "Feltre" : null, lat: p.lat, lon: p.lon, gps: true, acc: p.acc, at: p.at });
+// nome del posto: il paese più vicino (paesi-dati.js). Entro 5 km "sopra Pedavena", fino a 25 km "vicino a Tournus",
+// più lontano (in mezzo al mare...) niente nome. Senza il paese salvato (versioni di prima): Feltre se sei vicino.
+const makePlace = (p) => {
+    const town = typeof p.town === "string" && p.townKm <= 25 ? p.town : null;
+    const name = town || (p.town === undefined && kmBetween(p, A.FELTRE) < 12 ? "Feltre" : null);
+    return { name, near: !!town && p.townKm > 5, lat: p.lat, lon: p.lon, gps: true, acc: p.acc, at: p.at, town: p.town };
+};
+// --- il paese più vicino, senza internet e senza mandare la posizione a nessuno (dati GeoNames in paesi-dati.js)
+let paesi = null;
+async function townFor(lat, lon) {
+    if (!paesi) {
+        const m = await import("./paesi-dati.js");
+        paesi = m.PAESI.split("\n").map(l => { const [n, a, b] = l.split(";"); return [n, a / 100, b / 100]; });
+    }
+    const c = Math.cos(lat * RAD);
+    let best = null, bd = Infinity;
+    for (const [n, a, b] of paesi) {
+        if (Math.abs(a - lat) > 0.5) continue;
+        const d = Math.hypot(a - lat, (b - lon) * c);
+        if (d < bd) { bd = d; best = n; }
+    }
+    return best ? { town: best, townKm: Math.round(bd * 111.2 * 10) / 10 } : { town: null, townKm: null };
+}
+const townSafe = (lat, lon) => townFor(lat, lon).catch(e => { console.warn("Nome del paese non trovato:", e); return {}; });
 let place = (() => { const p = readPlacePref(); return p && p.mode === "gps" && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? makePlace(p) : FELTRE; })();
 export const currentSkyPlace = () => place;
-const placeTitle = () => place.name ? `Cielo sopra ${place.name}` : "Cielo sopra di te";
+const placeTitle = () => place.name ? (place.near ? `Cielo vicino a ${place.name}` : `Cielo sopra ${place.name}`) : "Cielo sopra di te";
+const placeOf = () => place.name ? (place.near ? `vicino a ${place.name}` : place.name) : null;
 const coordText = (p) => `${Math.abs(p.lat).toFixed(2).replace(".", ",")}° ${p.lat >= 0 ? "N" : "S"} · ${Math.abs(p.lon).toFixed(2).replace(".", ",")}° ${p.lon >= 0 ? "E" : "O"}`;
 const geoPermission = async () => { try { return (await navigator.permissions.query({ name: "geolocation" })).state; } catch (e) { return "unknown"; } };
 const getPosition = () => new Promise((res, rej) => {
@@ -115,13 +140,15 @@ async function usePosition(ask) {
     locating = true; updatePlaceUi();
     try {
         const pos = await getPosition();
+        // il nome del paese lo cerco con la posizione precisa; salvo solo quella arrotondata (~1 km) e il nome
+        const t = await townSafe(pos.coords.latitude, pos.coords.longitude);
         const p = { mode: "gps", lat: Math.round(pos.coords.latitude * 100) / 100, lon: Math.round(pos.coords.longitude * 100) / 100,
-            acc: Math.round(pos.coords.accuracy || 0), at: Date.now() };
+            acc: Math.round(pos.coords.accuracy || 0), at: Date.now(), ...t };
         savePlacePref(p);
-        const moved = !place.gps || kmBetween(place, p) > 1;
+        const moved = !place.gps || kmBetween(place, p) > 1 || place.town !== p.town;
         place = makePlace(p);
         if (moved) placeChanged(); else updatePlaceUi();
-        if (ask) notify(place.name ? `Cielo sopra ${place.name}: sei tu.` : `Ora vedi il cielo di dove sei (${coordText(place)}).`, "success");
+        if (ask) notify(place.name ? `Ora vedi il cielo ${place.near ? "vicino a" : "sopra"} ${place.name}.` : `Ora vedi il cielo di dove sei (${coordText(place)}).`, "success");
         return true;
     } catch (e) {
         const denied = e && e.code === 1;
@@ -145,6 +172,10 @@ function placeChanged() {
 async function refreshPlaceQuietly() {
     const pref = readPlacePref();
     if (pref && pref.mode === "feltre") return;
+    if (pref && pref.mode === "gps" && place.gps && pref.town === undefined) {   // salvata da una versione di prima: le do il nome
+        const t = await townSafe(pref.lat, pref.lon);
+        if (t.town !== undefined) { savePlacePref({ ...pref, ...t }); place = makePlace({ ...pref, ...t }); placeChanged(); }
+    }
     if (pref && pref.mode === "gps" && pref.at && Date.now() - pref.at < 15 * 60000 && place.gps) return;
     const st = await geoPermission();
     if (st === "granted" || (st === "unknown" && pref && pref.mode === "gps")) usePosition(false);
@@ -681,7 +712,7 @@ function updatePlaceUi() {
     const hhmm = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
     const acc = place.acc ? ` (±${place.acc < 1000 ? place.acc + " m" : Math.round(place.acc / 1000) + " km"})` : "";
     info.innerHTML = locating ? `<span class="spinner-border spinner-border-sm me-1"></span> Cerco dove sei...`
-        : place.gps ? `Posizione del telefono: ${coordText(place)}${acc}${place.at ? `, presa alle ${hhmm(place.at)}` : ""}. Resta solo sul telefono.`
+        : place.gps ? `Posizione del telefono: ${placeOf() ? `<b>${esc(placeOf())}</b>, ` : ""}${coordText(place)}${acc}${place.at ? `, presa alle ${hhmm(place.at)}` : ""}. Resta solo sul telefono.`
         : `Feltre (${coordText(A.FELTRE)}). Con "Dove sono io" il cielo è quello di dove sei.`;
 }
 // la prima volta che si apre la mappa: chiedo se usare la posizione (senza far partire da solo la richiesta del telefono)
@@ -1201,7 +1232,7 @@ export function renderTonight() {
     const sun = [info.sunset && `tramonto ${hhmm(info.sunset)}`, info.dark && `buio dalle ${hhmm(info.dark)}`, info.sunrise && `alba ${hhmm(info.sunrise)}`].filter(Boolean).join(" · ");
     box.innerHTML = `${toggle}
         <div class="tonight-body">
-            <div class="tonight-where">${esc(place.name ? `Cielo di ${place.name}` : "Cielo di dove sei")}${sun ? ` · ${sun}` : ""}</div>
+            <div class="tonight-where">${esc(place.name ? (place.near ? `Cielo vicino a ${place.name}` : `Cielo di ${place.name}`) : "Cielo di dove sei")}${sun ? ` · ${sun}` : ""}</div>
             <div class="tonight-row">${moonIcon(info.moon.illum, info.moon.waxing, 12)}<div><b>${info.moon.name}</b>, illuminata al ${Math.round(info.moon.illum * 100)}%<div class="small">${info.moon.when}</div></div></div>
             <div class="tonight-row"><i class="bi bi-globe2"></i><div><b>Pianeti</b>${info.planets.length
                 ? info.planets.map(p => `<div class="small"><b>${p.name}</b> · ${p.when}, a ${p.dir}</div>`).join("")

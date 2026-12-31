@@ -1629,3 +1629,4 @@ body.sky-open { overflow: hidden; }
 body.user-admin .offcanvas-body .menu-item.admin-only { display: flex !important; }
 body:not(.user-admin) .offcanvas-body .menu-item.guest-only { display: flex !important; }
 body.user-admin .offcanvas-body .menu-group.admin-only { display: block !important; }
+.sky-place-title { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
