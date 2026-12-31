@@ -2236,7 +2236,7 @@ window.changeTone=(d)=>{currentTranspose+=d;document.getElementById("toneDisplay
 window.adjustFontSize=(d)=>{currentFontSize=Math.min(40,Math.max(8,currentFontSize+d));window.renderPreview();};
 window.toggleChords=()=>document.getElementById('previewArea').classList.toggle('hide-chords');
 // Mappa del cielo (cielo.js), dal menu
-window.openSkyMap = () => import("./cielo.js").then(m => m.openSkyMap()).catch(e => notify("Non riesco ad aprire la mappa del cielo: " + e.message, "danger"));
+window.openSkyMap = (opts) => import("./cielo.js").then(m => m.openSkyMap(opts)).catch(e => notify("Non riesco ad aprire la mappa del cielo: " + e.message, "danger"));
 
 // --- LE CANZONI CHE SO SUONARE (so-suonare.js), dal menu -----------------------------------------------------
 // Scegli gli accordi che sai; si salvano sul telefono ("mieiAccordi"). Toccando una canzone si apre già pronta:

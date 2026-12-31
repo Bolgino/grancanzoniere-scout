@@ -150,7 +150,7 @@ export function moonOfDate(ms) {
     const l = lam * RAD, b = bet * RAD;
     const ecl = [Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)];
     const v = [ecl[0], Math.cos(eps) * ecl[1] - Math.sin(eps) * ecl[2], Math.sin(eps) * ecl[1] + Math.cos(eps) * ecl[2]];
-    return { v, dist: 1 / Math.sin(par * RAD) };
+    return { v, dist: 1 / Math.sin(par * RAD), lon: wrap360(lam) };
 }
 
 // Fase della Luna: 0 = nuova, 0.5 = piena; frazione illuminata
@@ -180,6 +180,39 @@ export function solarSystem(ms, place) {
     }
     return out;
 }
+
+// --- fasi della Luna, distanza dei pianeti dal Sole (per gli eventi del cielo) ----------------------------
+const EQ2ECL = [1, 0, 0, 0, Math.cos(OBL), Math.sin(OBL), 0, -Math.sin(OBL), Math.cos(OBL)];
+const eclLon = (vEqJ2000) => { const e = mul(EQ2ECL, vEqJ2000); return wrap360(Math.atan2(e[1], e[0]) * DEG); };
+// longitudine del Sole dell'equinozio della data (gradi)
+export const sunLonOfDate = (ms) => wrap360(eclLon(sunVec(ms)) + 1.3969713 * (julian(ms) - J2000) / 36525);
+// età della Luna in gradi: 0 = nuova, 90 = primo quarto, 180 = piena, 270 = ultimo quarto
+export const moonAge = (ms) => wrap360(moonOfDate(ms).lon - sunLonOfDate(ms));
+// prossimo istante (dopo ms) in cui l'età della Luna vale target (0 = nuova, 180 = piena)
+export function nextMoonPhase(ms, target) {
+    const f = (t) => ((moonAge(t) - target + 540) % 360) - 180;   // da -180 a 180, cresce col tempo
+    const step = 6 * 3600000;
+    let ta = ms, fa = f(ta);
+    for (let tb = ms + step; tb < ms + 32 * 86400000; tb += step) {
+        const fb = f(tb);
+        if (fa < 0 && fb >= 0 && fb - fa < 90) {
+            let lo = ta, hi = tb;
+            for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (f(m) < 0) lo = m; else hi = m; }
+            return (lo + hi) / 2;
+        }
+        ta = tb; fa = fb;
+    }
+    return null;
+}
+// distanza (gradi) di un pianeta dal Sole vista dalla Terra, e se sta a est del Sole (si vede di sera)
+export function planetElongation(name, ms) {
+    const { v } = planetVec(name, ms), s = sunVec(ms);
+    const c = (v[0] * s[0] + v[1] * s[1] + v[2] * s[2]) / (Math.hypot(...v) * Math.hypot(...s));
+    const east = wrap360(eclLon(v) - eclLon(s)) < 180;
+    return { elong: Math.acos(Math.max(-1, Math.min(1, c))) * DEG, evening: east };
+}
+// distanza in gradi fra due direzioni
+export const separation = (a, b) => Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b))))) * DEG;
 
 // Altezza del Sole (gradi), per sapere se è giorno, crepuscolo o notte
 export const sunAltitude = (ms, place) => altAz(mul(j2000ToHorizon(ms, place), sunVec(ms)))[0];

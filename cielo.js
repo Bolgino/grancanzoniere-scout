@@ -10,6 +10,8 @@
 //    mostrano il cielo di dove sei. La posizione resta sul telefono (arrotondata a ~1 km), non va da nessuna parte.
 //    Vicino all'orizzonte c'è anche la rifrazione dell'aria (le stelle basse si vedono un po' più in alto).
 // 4. "Stasera in cielo" (pagina iniziale, chiuso finché non lo tocchi): Luna, pianeti, tramonto e una costellazione da cercare.
+//    In più gli eventi: stelle cadenti (sciami), prossima Luna piena e nuova, pianeti nel periodo migliore,
+//    Luna vicina a un pianeta. Se c'è uno sciame vicino al picco lo dice già sul tasto chiuso.
 // 5. Nella mappa: "Trova il Nord" (guida passo passo alla Stella Polare, dal Grande Carro o da Cassiopea) e
 //    la luce rossa per la notte (non abbaglia e non fa perdere la vista al buio).
 // I conti sono in cielo-astro.js, i dati (stelle, figure, confini, nomi) in cielo-dati.js.
@@ -324,7 +326,7 @@ const fmtWhen = (ms) => new Date(ms).toLocaleString("it-IT", { weekday: "short",
 
 let map = null;   // stato della mappa aperta
 
-// opts (facoltativo): { t: ora da mostrare (ms), target: { kind: "costellazione", id } da mettere al centro }
+// opts (facoltativo): { t: ora da mostrare (ms), target: { kind: "costellazione", id } da mettere al centro, guide: true = "Trova il Nord" }
 export function openSkyMap(opts) {
     if (map) return;
     const el = document.createElement("div");
@@ -382,6 +384,7 @@ export function openSkyMap(opts) {
     map.timer = setInterval(() => { if (map && map.live) requestRender(); }, 20000);
     requestRender();
     if (opts && opts.target) { renderMap(); goTo(opts.target); }
+    if (opts && opts.guide) { renderMap(); startNorthGuide(); }
 }
 
 export function closeSkyMap(fromBack = false) {
@@ -930,10 +933,16 @@ function showGuideStep() {
             text = `Ecco la <b>Stella Polare</b>, la punta della coda dell'Orsa Minore (il Piccolo Carro). Non è la più luminosa, ma è quella che non si sposta mai: tutto il cielo le gira intorno. <b>Proprio sotto di lei, sull'orizzonte, c'è il Nord.</b> E la sua altezza sull'orizzonte è uguale alla latitudine di dove sei: qui circa ${lat}°.`;
         }
     }
+    // dove guardare nel cielo vero: direzione e altezza (un pugno col braccio teso copre circa 10°)
+    const tgt = g.step === 2 ? P : g.method === "carro" ? D : N;
+    const [ta, tz] = A.altAz(enu(tgt));
+    const fists = Math.round(ta / 5) / 2, fistTxt = fists < 0.5 ? "appena sopra l'orizzonte" : `circa ${fists === 0.5 ? "mezzo pugno" : fists === 1 ? "1 pugno" : Number.isInteger(fists) ? `${fists} pugni` : `${Math.floor(fists)} ${Math.floor(fists) === 1 ? "pugno" : "pugni"} e mezzo`} col braccio teso sopra l'orizzonte`;
+    const where = ta < 0 ? "" : `<div class="sky-guide-where"><i class="bi bi-eye"></i> Nel cielo vero ${g.step === 2 ? "la Polare è" : g.method === "carro" ? "il Carro è" : "Cassiopea è"} a <b>${A.directionName(tz)}</b>, alt${g.step === 2 || g.method === "cassiopea" ? "a" : "o"} ${Math.round(ta)}° (${fistTxt}).</div>`;
+    const intro = g.step === 0 ? `<div class="sky-guide-where small">Fai i passi qui sulla mappa, poi cerca le stesse stelle nel cielo vero. Se hai "Punta il telefono", accendilo: la mappa segue dove guardi.</div>` : "";
     const box = map.el.querySelector(".sky-guide");
     box.innerHTML = `<button type="button" class="sky-btn sky-info-x" data-act="guide-close" title="Chiudi"><i class="bi bi-x"></i></button>
         <div class="sky-panel-title"><i class="bi bi-signpost-2"></i> Trova il Nord · ${g.step + 1} di 3</div>
-        <div class="sky-guide-text">${text}</div>
+        <div class="sky-guide-text">${text}</div>${where}${intro}
         <div class="sky-chips mt-2">
             ${g.step > 0 ? `<button type="button" class="sky-chip" data-act="guide-prev"><i class="bi bi-chevron-left"></i> Indietro</button>` : ""}
             ${g.step < 2 ? `<button type="button" class="sky-chip on" data-act="guide-next">Avanti <i class="bi bi-chevron-right"></i></button>` : `<button type="button" class="sky-chip on" data-act="guide-close">Fatto</button>`}
@@ -1085,7 +1094,89 @@ export function tonightInfo(now = Date.now()) {
     const dayN = Math.floor(at(0, 12) / 86400000);
     const pick = pool.length ? pool[dayN % pool.length] : null;
     return { sunset, dark, sunrise, moon: { name: moonName, illum: ph.illum, waxing: ph.waxing, when: moonWhen }, planets,
-        find: pick ? { id: pick.id, name: CINFO[pick.id].name, hint: EASY[pick.id], t: t21 } : null, t21 };
+        find: pick ? { id: pick.id, name: CINFO[pick.id].name, hint: EASY[pick.id], t: t21 } : null, t21, events: skyEvents(t21) };
+}
+
+// --- EVENTI DEL CIELO ---------------------------------------------------------------------------------
+// Sciami di stelle cadenti (date IMO, ogni anno quasi uguali): [nome, inizio mese/giorno, picco, fine, quante all'ora
+// al massimo (ZHR, cielo perfetto), da dove sembrano partire, quando guardare]
+const SHOWERS = [
+    ["Quadrantidi", [12, 28], [1, 3], [1, 12], 80, "Boote", "meglio dopo mezzanotte e prima dell'alba"],
+    ["Liridi", [4, 14], [4, 22], [4, 30], 18, "Lira", "meglio dopo mezzanotte"],
+    ["Eta Aquaridi", [4, 19], [5, 6], [5, 28], 50, "Acquario", "poco prima dell'alba, basse a Est: da noi se ne vedono poche"],
+    ["Delta Aquaridi", [7, 12], [7, 30], [8, 23], 25, "Acquario", "dopo mezzanotte, basse a Sud"],
+    ["Perseidi", [7, 17], [8, 12], [8, 24], 100, "Perseo", "già dalle 22, ma le più numerose dopo mezzanotte"],
+    ["Draconidi", [10, 6], [10, 8], [10, 10], 10, "Dragone", "di sera, appena è buio"],
+    ["Orionidi", [10, 2], [10, 21], [11, 7], 20, "Orione", "dopo mezzanotte"],
+    ["Leonidi", [11, 6], [11, 17], [11, 30], 15, "Leone", "dopo mezzanotte"],
+    ["Geminidi", [12, 4], [12, 14], [12, 20], 150, "Gemelli", "tutta la notte, dalle 21 in poi"],
+    ["Ursidi", [12, 17], [12, 22], [12, 26], 10, "Orsa Minore", "tutta la notte, verso Nord"],
+];
+const dayMs = 86400000;
+const fmtDay = (ms) => new Date(ms).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
+const fmtDayShort = (ms) => new Date(ms).toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+const inDays = (ms, now) => { const a = new Date(now); a.setHours(12, 0, 0, 0); const b = new Date(ms); b.setHours(12, 0, 0, 0); return Math.round((b - a) / dayMs); };
+const whenDays = (n) => n === 0 ? "stanotte" : n === 1 ? "domani" : n === -1 ? "ieri" : n > 0 ? `tra ${n} giorni` : `${-n} giorni fa`;
+export function skyEvents(now = Date.now()) {
+    const ev = [];
+    const y = new Date(now).getFullYear();
+    const at = (yy, [m, d], h = 0) => new Date(yy, m - 1, d, h).getTime();
+    // stelle cadenti
+    for (const [name, a, p, b, zhr, rad, tip] of SHOWERS) {
+        for (const yy of [y - 1, y, y + 1]) {
+            const start = at(a[0] > b[0] ? yy - 1 : yy, a), end = at(yy, b, 23), peak = at(yy, p, 23);
+            const dPeak = inDays(peak, now);
+            if (now >= start && now <= end) {
+                const moon = A.moonPhase(peak).illum;
+                const near = Math.abs(dPeak) <= 3;
+                const moonTxt = moon > 0.5 ? ` Quest'anno al picco c'è la Luna al ${Math.round(moon * 100)}%: con la sua luce se ne vedono meno.` : moon < 0.25 ? " Al picco la Luna non disturba: buona occasione." : "";
+                ev.push({ kind: "sciame", important: near, short: name, icon: "bi-stars",
+                    text: near ? `<b>Stelle cadenti: le ${name}</b>, picco ${dPeak === 0 ? "stanotte" : `${whenDays(dPeak)} (notte del ${fmtDayShort(peak)})`}. Fino a circa ${zhr} all'ora con cielo buio e pulito; ${tip}. Guarda un po' dappertutto: le scie sembrano partire da ${rad}.${moonTxt}`
+                        : `<b>Sono attive le ${name}</b>, ma ${dPeak > 0 ? `il picco è ${whenDays(dPeak)} (${fmtDayShort(peak)})` : "il picco è passato"}: per ora poche.` });
+            } else if (start > now && inDays(start, now) <= 10) {
+                ev.push({ kind: "sciame", important: false, icon: "bi-stars", text: `<b>${name}</b>: stelle cadenti dal ${fmtDayShort(start)}, picco il ${fmtDayShort(peak)}.` });
+            }
+        }
+    }
+    // Luna piena e nuova
+    const full = A.nextMoonPhase(now - 12 * 3600000, 180), nw = A.nextMoonPhase(now - 12 * 3600000, 0);
+    const phaseTxt = (t, name, extra) => { const n = inDays(t, now); return `<b>${name}</b> ${n <= 0 ? "stanotte" : n === 1 ? "domani" : `${fmtDay(t)}`}${extra}`; };
+    const phases = [];
+    if (full) phases.push({ t: full, icon: "bi-moon-fill", text: phaseTxt(full, "Luna piena", ": la notte è chiara, si vedono solo le stelle più luminose.") });
+    if (nw) phases.push({ t: nw, icon: "bi-moon", text: phaseTxt(nw, "Luna nuova", ": le notti intorno sono le più buie, le migliori per la Via Lattea.") });
+    phases.sort((a, b) => a.t - b.t).forEach(x => ev.push({ kind: "luna", important: inDays(x.t, now) <= 0, icon: x.icon, text: x.text }));
+    const whenDate = (t) => { const n = inDays(t, now); return n === 0 ? "oggi" : n > 0 ? `il ${fmtDayShort(t)}` : `(è stato il ${fmtDayShort(t)})`; };
+    // pianeti nel periodo migliore
+    for (const name of ["Marte", "Giove", "Saturno"]) {
+        let best = null;
+        for (let d = -20; d <= 60; d++) { const e = A.planetElongation(name, now + d * dayMs).elong; if (!best || e > best.e) best = { d, e }; }
+        if (best && best.e > 170 && best.d > -20 && best.d < 60) {
+            const t = now + best.d * dayMs, n = inDays(t, now);
+            ev.push({ kind: "pianeta", important: Math.abs(n) <= 7, icon: "bi-globe2",
+                text: `<b>${name} all'opposizione</b> ${whenDate(t)}: è il periodo migliore, è in cielo tutta la notte ed è più luminoso del solito.` });
+        }
+    }
+    for (const [name, min] of [["Venere", 40], ["Mercurio", 17]]) {
+        let best = null, prev = null, rising = null;
+        for (let d = -15; d <= 40; d++) {
+            const e = A.planetElongation(name, now + d * dayMs);
+            if (prev && e.elong < prev.elong && rising && prev.elong >= min) { best = { d: d - 1, ...prev }; break; }
+            rising = prev ? e.elong > prev.elong : null; prev = e;
+        }
+        if (best && best.d > -15) {
+            const t = now + best.d * dayMs, n = inDays(t, now);
+            ev.push({ kind: "pianeta", important: false, icon: "bi-globe2",
+                text: `<b>${name} alla massima distanza dal Sole</b> ${whenDate(t)}: il periodo migliore per ${name === "Venere" ? "vederla" : "vederlo"}, ${best.evening ? "di sera a Ovest dopo il tramonto" : "di mattina a Est prima dell'alba"}.` });
+        }
+    }
+    // Luna vicina a un pianeta stasera
+    const sys = A.solarSystem(now, place), moon = sys.find(b => b.kind === "luna");
+    sys.filter(b => b.kind === "pianeta" && b.mag < 1.5).forEach(b => {
+        const sep = A.separation(moon.enu, b.enu);
+        if (sep < 6 && A.altAz(moon.enu)[0] > 5 && A.altAz(b.enu)[0] > 5) ev.push({ kind: "vicini", important: true, short: `Luna e ${b.name}`, icon: "bi-moon-stars",
+            text: `<b>Stasera la Luna è vicina a ${b.name}</b> (${Math.round(sep)}°): ${b.name} è il puntino luminoso accanto, ${A.directionName(A.altAz(b.enu)[1])}.` });
+    });
+    return ev;
 }
 // piccola Luna con la fase (lato illuminato a destra quando cresce)
 function moonIcon(illum, waxing, r = 9) {
@@ -1101,9 +1192,10 @@ export function renderTonight() {
     try { info = tonightInfo(); } catch (e) { console.warn("Stasera in cielo non calcolato:", e); box.hidden = true; return; }
     box.hidden = false;
     const pl = info.planets.slice(0, 3).map(p => p.name).join(", ");
+    const alert = info.events.find(e => e.important && e.short);   // avviso già sul tasto chiuso (stelle cadenti, Luna vicina a un pianeta)
     const toggle = `<button type="button" class="recent-toggle tonight-toggle${tonightOpen ? " open" : ""}" data-tonight="toggle" aria-expanded="${tonightOpen}">
         ${moonIcon(info.moon.illum, info.moon.waxing, 8)}<span>Stasera in cielo</span>
-        <span class="recent-count">${Math.round(info.moon.illum * 100)}%${pl ? " · " + esc(pl) : ""}</span>
+        ${alert ? `<span class="tonight-alert"><i class="bi ${alert.icon}"></i> ${esc(alert.short)}</span>` : `<span class="recent-count">${Math.round(info.moon.illum * 100)}%${pl ? " · " + esc(pl) : ""}</span>`}
         <i class="bi bi-chevron-down recent-chev"></i></button>`;
     if (!tonightOpen) { box.innerHTML = toggle; return; }
     const sun = [info.sunset && `tramonto ${hhmm(info.sunset)}`, info.dark && `buio dalle ${hhmm(info.dark)}`, info.sunrise && `alba ${hhmm(info.sunrise)}`].filter(Boolean).join(" · ");
@@ -1115,6 +1207,7 @@ export function renderTonight() {
                 ? info.planets.map(p => `<div class="small"><b>${p.name}</b> · ${p.when}, a ${p.dir}</div>`).join("")
                 : `<div class="small">stasera nessun pianeta luminoso</div>`}</div></div>
             ${info.find ? `<div class="tonight-row"><i class="bi bi-stars"></i><div><b>Da cercare: ${esc(info.find.name)}</b><div class="small">${esc(info.find.hint)}</div></div></div>` : ""}
+            ${info.events.length ? `<div class="tonight-events"><div class="tonight-ev-title">Eventi del cielo</div>${info.events.map(e => `<div class="tonight-ev${e.important ? " important" : ""}"><i class="bi ${e.icon}"></i><div>${e.text}</div></div>`).join("")}</div>` : ""}
             <div class="d-flex flex-wrap gap-2 mt-2">
                 ${info.find ? `<button type="button" class="btn btn-sm btn-outline-light" data-tonight="find"><i class="bi bi-crosshair me-1"></i>Mostrala nella mappa</button>` : ""}
                 <button type="button" class="btn btn-sm btn-outline-light" data-tonight="map"><i class="bi bi-stars me-1"></i>Mappa del cielo</button>
@@ -1139,4 +1232,4 @@ export function startTonightCard() {
 }
 
 // per le prove
-export const _test = { cameraAltAz, constOfVec, tonightInfo, get map() { return map; }, get place() { return place; } };
+export const _test = { cameraAltAz, constOfVec, tonightInfo, skyEvents, get map() { return map; }, get place() { return place; } };
