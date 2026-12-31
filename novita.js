@@ -9,10 +9,13 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 32;
+export const APP_VERSION = 33;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 33, date: "31 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-lightbulb", title: "Curiosità più facili", text: "Le curiosità di \"Oggi scopri\" e le tracce delle veglie alle stelle sono riscritte con parole più semplici, adatte anche ai ragazzi del reparto. I numeri e le fonti restano gli stessi.", guide: "universo" },
+    ] },
     { v: 32, date: "31 dicembre 2026", items: [
         { who: "tutti", icon: "bi-lightbulb", title: "Oggi scopri sull'universo", text: "Ogni giorno una curiosità sull'universo (materia oscura, galassie, buchi neri, da dove vengono gli atomi...) con la sua fonte: NASA, ESA e gli altri. Negli anniversari delle scoperte esce quella. È in \"Stasera in cielo\" e nel menu, Il cielo.", guide: "universo" },
         { who: "tutti", icon: "bi-fire", title: "Veglie alle stelle", text: "Cinque tracce pronte per una veglia: la luce che arriva dal passato, la materia oscura, siamo polvere di stelle, orientarsi con le stelle, il buio che manca. Con tempi, giochi, domande, cosa guardare nel cielo, canzoni del canzoniere e PDF da stampare.", guide: "universo" },
