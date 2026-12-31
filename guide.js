@@ -101,7 +101,20 @@ const TOPICS = [
             <li>Tocca una stella, un pianeta, la Luna o un punto del cielo: ti dice cos'è e dov'è adesso. ${k("bi-crosshair", "Centra")} ce la porta in mezzo.</li>
             <li>${k("bi-compass", "Punta il telefono")}: alza il telefono verso il cielo e la mappa segue dove punti. Se la direzione è sbagliata, muovi il telefono a forma di 8 per sistemare la bussola.</li>
             <li>${k("bi-search")} cerca costellazioni, stelle e pianeti; ${k("", "−1 h")} ${k("", "Adesso")} ${k("", "+1 h")} e ${k("bi-sliders")} cambiano giorno e ora (anche "Stasera alle 21") e cosa mostrare: figure, nomi, confini, Via Lattea, terreno.</li>
+            <li>${k("bi-signpost-2", "Trova il Nord")}: una guida in 3 passi ti porta alla Stella Polare partendo dal Grande Carro (o da Cassiopea, se il Carro è basso). Sotto la Polare, sull'orizzonte, c'è il Nord.</li>
+            <li>${k("bi-moon-stars")} <b>luce rossa</b>: la mappa diventa tutta rossa e scura, così di notte non ti abbaglia e non perdi la vista al buio.</li>
+            <li>Nella pagina iniziale, ${k("", "Stasera in cielo")} (si apre toccandolo): fase della Luna e quando c'è, i pianeti che si vedono, tramonto e buio, una costellazione facile da cercare con come riconoscerla, e ${k("bi-crosshair", "Mostrala nella mappa")}.</li>
             <li>Funziona anche senza internet.</li>
+        </ul>`,
+    },
+    {
+        id: "so-suonare", icon: "bi-music-note-list", title: "Le canzoni che so suonare", views: [],
+        body: `<ul>
+            <li>Menu ${k("bi-list")} → <b>Le canzoni che so suonare</b>: tocca gli accordi che sai fare (sono in ordine, dai più usati nel canzoniere). ${k("bi-mortarboard", "I primi accordi")} mette quelli che si imparano per primi.</li>
+            <li>Sotto trovi le canzoni che puoi suonare <b>subito</b>, quelle che puoi suonare <b>col capotasto</b> (stessa tonalità per chi canta) e quelle <b>cambiando tono</b>.</li>
+            <li>"Ti manca un accordo": canzoni a cui manca un solo accordo. In alto c'è anche il <b>prossimo accordo da imparare</b>, quello che ti fa suonare più canzoni nuove.</li>
+            <li>Con "accordi simili" basta l'accordo base: La al posto di La7 o Lasus4, Do al posto di Do/Si.</li>
+            <li>Toccando una canzone si apre già pronta: col capotasto giusto o nel tono giusto per i tuoi accordi. Gli accordi che sai restano salvati sul telefono.</li>
         </ul>`,
     },
     {
