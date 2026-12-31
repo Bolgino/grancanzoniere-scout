@@ -1601,3 +1601,31 @@ body.sky-open { overflow: hidden; }
 .play-ch { font-size: .75rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: rgba(255, 133, 192, 0.12); color: #ffb3d6; }
 .play-ch.miss { background: rgba(255, 193, 7, 0.18); color: #ffd666; outline: 1px dashed rgba(255, 193, 7, 0.6); }
 .play-tag { font-size: .75rem; padding: 1px 7px; border-radius: 6px; background: rgba(126, 226, 168, 0.15); color: #9ff2c0; }
+
+/* Stasera in cielo: eventi */
+.tonight-alert { font-size: .78rem; font-weight: 700; color: #ffd666; background: rgba(255, 193, 7, 0.12); border: 1px solid rgba(255, 193, 7, 0.35); border-radius: 999px; padding: 1px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tonight-alert .bi { color: #ffd666 !important; }
+.tonight-events { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.tonight-ev-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; color: #8b95ab; margin-bottom: 6px; font-weight: 700; }
+.tonight-ev { display: flex; gap: 10px; align-items: flex-start; font-size: .86rem; color: #c6d0e6; margin-bottom: 6px; }
+.tonight-ev > .bi { color: #9fb0d4 !important; width: 26px; text-align: center; margin-top: 2px; }
+.tonight-ev.important { color: #ffe7a3; }
+.tonight-ev.important > .bi { color: #ffd666 !important; }
+.sky-guide-where { margin-top: 8px; font-size: .86rem; color: #ffe3a6; }
+.sky-guide-where.small { color: #aeb9d3; font-size: .8rem; }
+
+/* Menu laterale diviso per argomenti */
+.offcanvas-body .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 6px;
+    border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(255, 255, 255, 0.03); color: #e6ecf8; font-size: .97rem; }
+.offcanvas-body .menu-item:hover, .offcanvas-body .menu-item:focus-visible { background: rgba(110, 168, 254, 0.12); border-color: rgba(110, 168, 254, 0.35); }
+.offcanvas-body .menu-item > .bi:first-child { font-size: 1.15rem; width: 24px; text-align: center; flex-shrink: 0; }
+.offcanvas-body .menu-item .badge { margin-left: auto; }
+.offcanvas-body .menu-home { padding: 12px 14px; font-size: 1.08rem; font-weight: 600; background: rgba(110, 168, 254, 0.08); border-color: rgba(110, 168, 254, 0.22); }
+.offcanvas-body .menu-group { margin-top: 14px; }
+.offcanvas-body .menu-group-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: #8b95ab; font-weight: 700; margin: 0 4px 7px; }
+.offcanvas-body .menu-sub { font-size: .74rem; color: #6f7a91; margin: 10px 4px 5px; }
+.offcanvas-body .menu-capi { padding-top: 12px; border-top: 1px solid rgba(255, 193, 7, 0.25); }
+/* (le classi admin-only / guest-only di prima mettono inline-block / block: qui servono flex e block) */
+body.user-admin .offcanvas-body .menu-item.admin-only { display: flex !important; }
+body:not(.user-admin) .offcanvas-body .menu-item.guest-only { display: flex !important; }
+body.user-admin .offcanvas-body .menu-group.admin-only { display: block !important; }

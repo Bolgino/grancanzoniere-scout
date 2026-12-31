@@ -101,9 +101,10 @@ const TOPICS = [
             <li>Tocca una stella, un pianeta, la Luna o un punto del cielo: ti dice cos'è e dov'è adesso. ${k("bi-crosshair", "Centra")} ce la porta in mezzo.</li>
             <li>${k("bi-compass", "Punta il telefono")}: alza il telefono verso il cielo e la mappa segue dove punti. Se la direzione è sbagliata, muovi il telefono a forma di 8 per sistemare la bussola.</li>
             <li>${k("bi-search")} cerca costellazioni, stelle e pianeti; ${k("", "−1 h")} ${k("", "Adesso")} ${k("", "+1 h")} e ${k("bi-sliders")} cambiano giorno e ora (anche "Stasera alle 21") e cosa mostrare: figure, nomi, confini, Via Lattea, terreno.</li>
-            <li>${k("bi-signpost-2", "Trova il Nord")}: una guida in 3 passi ti porta alla Stella Polare partendo dal Grande Carro (o da Cassiopea, se il Carro è basso). Sotto la Polare, sull'orizzonte, c'è il Nord.</li>
+            <li>${k("bi-signpost-2", "Trova il Nord")} (nella mappa o nel menu): una guida in 3 passi ti porta alla Stella Polare partendo dal Grande Carro (o da Cassiopea, se il Carro è basso). A ogni passo la mappa si sposta da sola e ti dice dove guardare nel cielo vero: direzione e altezza in «pugni» (un pugno col braccio teso è circa 10°). Sotto la Polare, sull'orizzonte, c'è il Nord.</li>
             <li>${k("bi-moon-stars")} <b>luce rossa</b>: la mappa diventa tutta rossa e scura, così di notte non ti abbaglia e non perdi la vista al buio.</li>
             <li>Nella pagina iniziale, ${k("", "Stasera in cielo")} (si apre toccandolo): fase della Luna e quando c'è, i pianeti che si vedono, tramonto e buio, una costellazione facile da cercare con come riconoscerla, e ${k("bi-crosshair", "Mostrala nella mappa")}.</li>
+            <li>Sotto, gli <b>eventi del cielo</b>: stelle cadenti (quando c'è uno sciame lo dice già sul tasto chiuso), la prossima Luna piena e nuova, i pianeti nel periodo migliore e la Luna vicina a un pianeta.</li>
             <li>Funziona anche senza internet.</li>
         </ul>`,
     },
@@ -131,7 +132,7 @@ const TOPICS = [
     {
         id: "accesso", admin: false, capi: true, icon: "bi-person-lock", title: "Entrare come capo", views: [],
         body: `<ul>
-            <li>Menu ${k("bi-list")} → <b>Accesso Capi</b>, con email e password. Nel menu compare l'<b>Area Capi</b>.</li>
+            <li>Menu ${k("bi-list")} → <b>Accesso Capi</b>, con email e password. Nel menu compare l'<b>Area capi</b>, divisa in «Da sistemare», «Canzoniere» e «Stampa e file».</li>
             <li>Per uscire: menu → <b>Esci</b>.</li>
         </ul>`,
     },
@@ -180,14 +181,14 @@ const TOPICS = [
     {
         id: "proposte", admin: true, icon: "bi-inbox-fill", title: "Revisionare le proposte", views: ["view-proposals"],
         body: `<ul>
-            <li>Area Capi → <b>Revisiona Proposte</b> (il numero rosso dice quante sono in attesa; arriva anche una mail al responsabile).</li>
+            <li>Area capi → <b>Revisiona proposte</b> (il numero rosso dice quante sono in attesa; arriva anche una mail al responsabile).</li>
             <li>Apri una proposta: correggi dati e testo (con l'anteprima riga per riga e il doppio tocco), poi ${k("bi-check-lg", "Salva e approva")} oppure rifiuta.</li>
         </ul>`,
     },
     {
         id: "segnalazioni", admin: true, icon: "bi-flag-fill", title: "Le segnalazioni", views: ["view-reports"],
         body: `<ul>
-            <li>Area Capi → <b>Segnalazioni</b>: cosa hanno segnalato e su quale canzone (arriva anche una mail).</li>
+            <li>Area capi → <b>Segnalazioni</b>: cosa hanno segnalato e su quale canzone (arriva anche una mail).</li>
             <li>Apri la canzone, correggi e salva, poi segna la segnalazione come risolta: il pallino <span class="status-dot status-red" style="margin:0 2px"></span> rosso e l'avviso nella canzone spariscono.</li>
             <li>Il pallino accanto a ogni canzone (lo vedono solo i capi): <span class="status-dot status-green" style="margin:0 2px"></span> verde = nessuna segnalazione, <span class="status-dot status-yellow" style="margin:0 2px"></span> giallo = senza accordi, <span class="status-dot status-red" style="margin:0 2px"></span> rosso = segnalata.</li>
             <li>Nella pagina iniziale, sotto ogni sezione: quante canzoni sono a posto <span class="status-dot status-green" style="margin:0 2px"></span>, senza accordi <span class="status-dot status-yellow" style="margin:0 2px"></span> e segnalate <span class="status-dot status-red" style="margin:0 2px"></span>.</li>
@@ -196,7 +197,7 @@ const TOPICS = [
     {
         id: "sezioni", admin: true, icon: "bi-gear-wide-connected", title: "Gestione sezioni", views: ["view-manage-sections"],
         body: `<ul>
-            <li>Area Capi → <b>Gestione Sezioni</b>: ${k("bi-plus", "Nuova")} sezione, ${k("bi-pencil")} nome e copertina, frecce per l'ordine, elimina.</li>
+            <li>Area capi → <b>Sezioni</b>: ${k("bi-plus", "Nuova")} sezione, ${k("bi-pencil")} nome e copertina, frecce per l'ordine, elimina.</li>
             <li>L'ordine è quello della pagina iniziale e del canzoniere stampato.</li>
         </ul>`,
     },
@@ -204,14 +205,14 @@ const TOPICS = [
         id: "etichette", admin: true, icon: "bi-tags-fill", title: "Etichette delle canzoni", views: ["view-tags"],
         body: `<ul>
             <li>Le etichette dicono <b>quando</b> si canta una canzone: momenti della Messa, bans, fuoco, strada, preghiera, canti scout, branca (L/C, E/G, R/S). Servono per il filtro ${k("bi-funnel", "Momento e branca")} della ricerca.</li>
-            <li>Area Capi → <b>Etichette canzoni</b>: ${k("bi-stars")} sono proposte dell'app (da sezione, titolo, autore e parole del testo): ${k("bi-stars", "Aggiungi le proposte")} oppure tocca per aggiungere o togliere.</li>
+            <li>Area capi → <b>Etichette</b>: ${k("bi-stars")} sono proposte dell'app (da sezione, titolo, autore e parole del testo): ${k("bi-stars", "Aggiungi le proposte")} oppure tocca per aggiungere o togliere.</li>
             <li>Filtri: <i>Con proposte</i>, <i>Senza etichette</i>.</li>
         </ul>`,
     },
     {
         id: "controllo", admin: true, icon: "bi-clipboard2-pulse", title: "Controllo canzoni", views: ["view-doctor"],
         body: `<ul>
-            <li>Area Capi → <b>Controllo Canzoni</b>: trova le canzoni con problemi, divisi per tipo (refusi, accordi sopra il testo, accordi non riconosciuti, parentesi non chiuse, caratteri strani, titoli doppi, canzoni vuote o senza accordi...).</li>
+            <li>Area capi → <b>Controllo canzoni e backup</b>: trova le canzoni con problemi, divisi per tipo (refusi, accordi sopra il testo, accordi non riconosciuti, parentesi non chiuse, caratteri strani, titoli doppi, canzoni vuote o senza accordi...).</li>
             <li>Tocca un tipo per vedere le canzoni; dove si può, ${k("bi-magic", "Correggi automaticamente tutte")}.</li>
             <li>${k("bi-download", "Backup")} scarica tutte le canzoni in un file; ${k("bi-upload", "Ripristina")} rimette i testi da un backup.</li>
             <li><b>Backup automatici</b>: ogni 7 giorni, quando un capo apre l'app, il canzoniere si salva da solo nel database (si tengono gli ultimi 8). Nel riquadro in alto: ${k("bi-download")} scarica quel backup, ${k("bi-arrow-counterclockwise")} rimette i testi di quel giorno, ${k("bi-cloud-arrow-up", "Fai adesso")} ne fa uno subito.</li>
@@ -222,7 +223,7 @@ const TOPICS = [
     {
         id: "registro", admin: true, icon: "bi-clock-history", title: "Ultime modifiche e annulla", views: ["view-log"],
         body: `<ul>
-            <li>Area Capi → <b>Ultime modifiche</b>: tutte le modifiche al canzoniere fatte da chiunque e da qualsiasi telefono, aggiornate in diretta (canzoni, sezioni, scalette, proposte).</li>
+            <li>Area capi → <b>Ultime modifiche</b>: tutte le modifiche al canzoniere fatte da chiunque e da qualsiasi telefono, aggiornate in diretta (canzoni, sezioni, scalette, proposte).</li>
             <li>Ogni modifica si può <b>annullare entro 10 minuti</b>.</li>
             <li>Per le versioni più vecchie di una canzone: nell'editor ${k("bi-clock-history")} Cronologia.</li>
         </ul>`,
@@ -230,7 +231,7 @@ const TOPICS = [
     {
         id: "centro-stampe", admin: true, icon: "bi-printer-fill", title: "Centro stampe ed export", views: ["view-export"],
         body: `<ul>
-            <li>Area Capi → <b>Export Canzoniere</b>: togli la spunta alle sezioni da escludere e trascinale per l'ordine; copertina generale e copertine delle sezioni.</li>
+            <li>Area capi → <b>Centro stampe (PDF)</b>: togli la spunta alle sezioni da escludere e trascinale per l'ordine; copertina generale e copertine delle sezioni.</li>
             <li>${k("bi-file-earmark-pdf-fill", "Stampa Canzoniere (PDF)")} con le opzioni di <i>Stampare in PDF</i>; poi Excel (.csv), lista semplice (.txt), sorgente LaTeX (.tex).</li>
             <li><b>Importare da TXT</b>: <code>SEZIONE: Nome</code> per creare una sezione, ogni canzone comincia con <code>1. Titolo</code>, volendo <code> - Autore: Nome</code>.</li>
         </ul>`,

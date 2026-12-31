@@ -9,10 +9,15 @@
 
 import { openSheet } from "./ui.js";
 
-export const APP_VERSION = 30;
+export const APP_VERSION = 31;
 const FIRST_TRACKED = 19;   // le novità sono scritte da questa versione in poi
 
 const NEWS = [
+    { v: 31, date: "31 dicembre 2026", items: [
+        { who: "tutti", icon: "bi-list", title: "Menu in ordine", text: "Il menu laterale ora è diviso per argomenti: Canzoni, Per suonare, Il cielo, Aiuto e app (e per i capi: Da sistemare, Canzoniere, Stampa e file).", guide: "cercare" },
+        { who: "tutti", icon: "bi-stars", title: "Stelle cadenti ed eventi del cielo", text: "In \"Stasera in cielo\": gli sciami di stelle cadenti (con l'avviso sul tasto), la prossima Luna piena e nuova, i pianeti nel periodo migliore.", guide: "cielo" },
+        { who: "tutti", icon: "bi-signpost-2", title: "Trova il Nord più facile", text: "Ora a ogni passo ti dice dove guardare nel cielo vero (direzione e altezza in pugni). Si apre anche dal menu.", guide: "cielo" },
+    ] },
     { v: 30, date: "31 dicembre 2026", items: [
         { who: "tutti", icon: "bi-music-note-list", title: "Le canzoni che so suonare", text: "Nel menu: scegli gli accordi che sai fare e vedi le canzoni che puoi già suonare, anche col capotasto o cambiando tono, e il prossimo accordo da imparare.", guide: "so-suonare" },
         { who: "tutti", icon: "bi-moon", title: "Stasera in cielo", text: "Nella pagina iniziale (si apre toccandolo): la Luna, i pianeti che si vedono, il tramonto e una costellazione da cercare.", guide: "cielo" },

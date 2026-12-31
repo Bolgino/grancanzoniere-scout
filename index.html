@@ -147,138 +147,97 @@
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
 
-       <div class="offcanvas-body d-flex flex-column p-4">
-            
-            <div class="d-flex flex-column gap-2">
-                
-                <button class="btn btn-dark text-start py-3 px-3 w-100 d-flex align-items-center rounded-3 border-0 shadow-sm" 
-                        style="background-color: rgba(255,255,255,0.05);" 
-                        onclick="window.goHome(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-music-note-list text-primary fs-4 me-3"></i> 
-                    <span class="fs-5">Canzoniere</span>
-                </button>
-        
-        <button class="btn btn-outline-light text-start py-3 px-3 w-100 d-flex align-items-center rounded-3 border-secondary guest-only" 
-                onclick="window.openProposeView(); document.querySelector('.btn-close').click()">
-            <i class="bi bi-plus-lg fs-4 me-3"></i> 
-            <span class="fs-5">Proponi Canzone</span>
-        </button>
+       <div class="offcanvas-body d-flex flex-column p-3">
+            <!-- Menu diviso per argomenti. Gli onclick e gli id (badge) sono quelli di prima. -->
+            <button type="button" class="menu-item menu-home" onclick="window.goHome(); document.querySelector('.btn-close').click()">
+                <i class="bi bi-music-note-list text-primary"></i><span>Canzoniere</span>
+            </button>
 
-        <button class="btn btn-outline-warning text-start py-3 px-3 w-100 d-flex align-items-center rounded-3 border-secondary admin-only" 
-                onclick="window.openProposeView(); document.querySelector('.btn-close').click()">
-            <i class="bi bi-plus-circle-fill text-warning fs-4 me-3"></i> 
-            <span class="fs-5 fw-bold text-warning">Aggiungi Canzone</span>
-        </button>
-        
-                <button class="btn btn-outline-light text-start py-3 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="window.openSetlistsView(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-list-check text-info fs-4 me-3"></i> 
-                    <span class="fs-5">Scalette</span>
+            <div class="menu-group">
+                <div class="menu-group-title">Canzoni</div>
+                <button type="button" class="menu-item guest-only" onclick="window.openProposeView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-plus-lg text-info"></i><span>Proponi una canzone</span>
                 </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="window.openFavorites(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-star-fill text-warning fs-5 me-3"></i> 
-                    <span>I miei preferiti</span>
-                    <span class="badge rounded-pill bg-warning text-dark ms-auto" id="favCountBadge" style="display:none">0</span>
+                <button type="button" class="menu-item admin-only" onclick="window.openProposeView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-plus-circle-fill text-warning"></i><span>Aggiungi una canzone</span>
                 </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openGuide(), 250)">
-                    <i class="bi bi-question-circle-fill text-info fs-5 me-3"></i> 
-                    <span>Guida</span>
+                <button type="button" class="menu-item" onclick="window.openSetlistsView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-list-check text-info"></i><span>Scalette</span>
                 </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openNews(), 250)">
-                    <i class="bi bi-stars text-warning fs-5 me-3"></i> 
-                    <span>Novità</span>
+                <button type="button" class="menu-item" onclick="window.openFavorites(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-star-fill text-warning"></i><span>I miei preferiti</span><span class="badge rounded-pill bg-warning text-dark ms-auto" id="favCountBadge" style="display:none">0</span>
                 </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openSkyMap(), 250)">
-                    <i class="bi bi-stars text-info fs-5 me-3"></i> 
-                    <span>Mappa del cielo</span>
+                <button type="button" class="menu-item" onclick="window.openStats(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-bar-chart-fill text-warning"></i><span>Statistiche</span>
                 </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openPlayable(), 250)">
-                    <i class="bi bi-music-note-list text-success fs-5 me-3"></i> 
-                    <span>Le canzoni che so suonare</span>
-                </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="window.openTuner(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-soundwave text-success fs-5 me-3"></i> 
-                    <span>Accordatore</span>
-                </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="window.openStats(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-bar-chart-fill text-warning fs-5 me-3"></i> 
-                    <span>Statistiche</span>
-                </button>
-
-                <button class="btn btn-outline-light text-start py-2 px-3 w-100 d-flex align-items-center rounded-3 border-secondary" 
-                        onclick="window.openOfflineSheet(); document.querySelector('.btn-close').click()">
-                    <i class="bi bi-cloud-arrow-down text-success fs-5 me-3"></i> 
-                    <span>Uso offline</span>
-                    <span class="badge rounded-pill bg-success ms-auto" id="offlineReadyBadge" hidden>pronto</span>
-                </button>
-        
             </div>
-        
-            <div class="admin-only mt-4 pt-3 border-top border-secondary">
-                <h6 class="text-muted text-uppercase fw-bold mb-3 ps-1" style="letter-spacing: 1px; font-size: 0.8rem;">Area Capi</h6>
-                
-                <div class="d-flex flex-column gap-2">
-                    <button class="btn btn-link text-warning text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openProposalsView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-inbox-fill me-3 fs-5"></i> Revisiona Proposte
-                        <span class="badge rounded-pill bg-danger ms-auto" id="proposalsBadge" style="display:none">0</span>
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openReportsView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-flag-fill me-3 fs-5 text-danger"></i> Segnalazioni
-                        <span class="badge rounded-pill bg-danger ms-auto" id="reportsBadge" style="display:none">0</span>
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openChangeLog(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-clock-history me-3 fs-5 text-info"></i> Ultime modifiche
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openManageSectionsView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-gear-wide-connected me-3 fs-5"></i> Gestione Sezioni
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openSongDoctorView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-clipboard2-pulse me-3 fs-5"></i> Controllo Canzoni
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openTagsView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-tags-fill me-3 fs-5"></i> Etichette canzoni
-                        <span class="badge rounded-pill bg-info text-dark ms-auto" id="tagsBadge" style="display:none">0</span>
-                    </button>
-        
-                    <button class="btn btn-link text-white text-decoration-none text-start p-2 d-flex align-items-center" 
-                            onclick="window.openExportView(); document.querySelector('.btn-close').click()">
-                        <i class="bi bi-printer-fill me-3 fs-5"></i> Export Canzoniere
-                    </button>
-        
-                    <button id="importTxtBtn" class="btn btn-link text-white-50 text-decoration-none text-start p-2 d-none align-items-center" 
-                            onclick="bootstrap.Offcanvas.getInstance(document.getElementById('offcanvasNavbar')).hide(); new bootstrap.Modal(document.getElementById('infoImportModal')).show();">
-                        <i class="bi bi-upload me-3 fs-5"></i> Importa TXT
-                    </button>
-                    <input type="file" id="txtImporter" style="display:none" accept=".txt" onchange="window.processTxtImport()">
-                </div>
+
+            <div class="menu-group">
+                <div class="menu-group-title">Per suonare</div>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openPlayable(), 250)">
+                    <i class="bi bi-music-note-beamed text-success"></i><span>Le canzoni che so suonare</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openTuner(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-soundwave text-success"></i><span>Accordatore</span>
+                </button>
             </div>
-        
-            <div class="mt-auto pt-5">
+
+            <div class="menu-group">
+                <div class="menu-group-title">Il cielo</div>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openSkyMap(), 250)">
+                    <i class="bi bi-stars text-info"></i><span>Mappa del cielo</span>
+                </button>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openSkyMap({ guide: true }), 250)">
+                    <i class="bi bi-signpost-2 text-info"></i><span>Trova il Nord con le stelle</span>
+                </button>
+            </div>
+
+            <div class="menu-group">
+                <div class="menu-group-title">Aiuto e app</div>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openGuide(), 250)">
+                    <i class="bi bi-question-circle-fill text-info"></i><span>Guida</span>
+                </button>
+                <button type="button" class="menu-item" onclick="document.querySelector('.btn-close').click(); setTimeout(() => window.openNews(), 250)">
+                    <i class="bi bi-megaphone-fill text-warning"></i><span>Novità</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openOfflineSheet(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-cloud-arrow-down text-success"></i><span>Uso offline</span><span class="badge rounded-pill bg-success ms-auto" id="offlineReadyBadge" hidden>pronto</span>
+                </button>
+            </div>
+
+            <div class="menu-group menu-capi admin-only">
+                <div class="menu-group-title text-warning">Area capi</div>
+                <div class="menu-sub">Da sistemare</div>
+                <button type="button" class="menu-item" onclick="window.openProposalsView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-inbox-fill text-warning"></i><span>Revisiona proposte</span><span class="badge rounded-pill bg-danger ms-auto" id="proposalsBadge" style="display:none">0</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openReportsView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-flag-fill text-danger"></i><span>Segnalazioni</span><span class="badge rounded-pill bg-danger ms-auto" id="reportsBadge" style="display:none">0</span>
+                </button>
+                <div class="menu-sub">Canzoniere</div>
+                <button type="button" class="menu-item" onclick="window.openSongDoctorView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-clipboard2-pulse text-info"></i><span>Controllo canzoni e backup</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openTagsView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-tags-fill text-info"></i><span>Etichette</span><span class="badge rounded-pill bg-info text-dark ms-auto" id="tagsBadge" style="display:none">0</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openManageSectionsView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-gear-wide-connected text-info"></i><span>Sezioni</span>
+                </button>
+                <button type="button" class="menu-item" onclick="window.openChangeLog(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-clock-history text-info"></i><span>Ultime modifiche</span>
+                </button>
+                <div class="menu-sub">Stampa e file</div>
+                <button type="button" class="menu-item" onclick="window.openExportView(); document.querySelector('.btn-close').click()">
+                    <i class="bi bi-printer-fill text-info"></i><span>Centro stampe (PDF)</span>
+                </button>
+                <button type="button" id="importTxtBtn" class="menu-item d-none" onclick="bootstrap.Offcanvas.getInstance(document.getElementById('offcanvasNavbar')).hide(); new bootstrap.Modal(document.getElementById('infoImportModal')).show();">
+                    <i class="bi bi-upload text-white-50"></i><span>Importa TXT</span>
+                </button>
+                <input type="file" id="txtImporter" style="display:none" accept=".txt" onchange="window.processTxtImport()">
+            </div>
+
+            <div class="mt-auto pt-4">
                 <button class="btn btn-outline-light w-100 mb-2 py-2 guest-only" id="btnLoginBtn" onclick="window.openLoginModal(); document.querySelector('.btn-close').click()">Accesso Capi</button>
                 <button class="btn btn-outline-danger w-100 py-2 admin-only" onclick="window.logout()">Esci</button>
             </div>
@@ -1140,7 +1099,7 @@
         <button onclick="window.toggleAutoScroll()" aria-label="Ferma lo scorrimento" title="Ferma"><i class="bi bi-x-lg"></i></button>
     </div>
 
-    <script type="module" src="script.js?v=30"></script>
+    <script type="module" src="script.js?v=31"></script>
     <script>
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./service-worker.js')
